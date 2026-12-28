@@ -71,6 +71,7 @@ npm test
 npm run typecheck
 npm run lint
 npm run e2e        # builds the app, then drives it in Chrome on ports 3101 to 3103
+npm run drill      # causes outages and a restore on purpose, with stand-ins; ports 3101 to 3104
 ```
 
 Tests empty the `support_test_*` and `support_e2e` databases. They never touch `support`, and never call the real Gemini API.

@@ -1,10 +1,19 @@
 import { Errors, ServerClient } from "postmark";
+import { env } from "../../env";
 import { MailRejectedError, MailRetryableError, type Mailer, type OutgoingEmail } from "../../email/mailer";
+
+const NEVER_CONNECTED = ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "EHOSTUNREACH", "UND_ERR_CONNECT_TIMEOUT"];
+/** Postmark's client hides why a request failed. Without a connection nothing was sent, so that counts as "try later". */
+const fetchOr503: typeof fetch = (input, init) => fetch(input, init).catch((e) => {
+  if (NEVER_CONNECTED.includes(e?.cause?.code)) return new Response(null, { status: 503 });
+  throw e;
+});
 
 export class PostmarkMailer implements Mailer {
   private client: Pick<ServerClient, "sendEmail">;
   constructor(token: string, client?: Pick<ServerClient, "sendEmail">) {
-    this.client = client ?? new ServerClient(token, { timeout: 30 });
+    const { host, protocol } = new URL(env.POSTMARK_API_URL);
+    this.client = client ?? new ServerClient(token, { timeout: 30, requestHost: host, useHttps: protocol === "https:", fetch: fetchOr503 });
   }
 
   async send(m: OutgoingEmail): Promise<void> {

@@ -14,7 +14,8 @@
     "test": "vitest run",
     "eval": "tsx --env-file=.env evals/run.ts",
     "typecheck": "next typegen && tsc --noEmit",
-    "e2e": "next build && tsx e2e/prepare.ts && playwright test"
+    "e2e": "next build && tsx e2e/prepare.ts && playwright test",
+    "drill": "next build && tsx e2e/prepare.ts && tsx e2e/drill.ts"
   },
   "dependencies": {
     "@google/genai": "^3.12.0",

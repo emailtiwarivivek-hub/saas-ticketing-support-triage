@@ -124,4 +124,6 @@ test("Postmark errors map to rejected, retryable or uncertain", async () => {
   for (const s of [429, 503]) await expect(send(s)).rejects.toThrow(MailRetryableError);
   for (const s of [401, 422]) await expect(send(s)).rejects.toThrow(MailRejectedError);
   for (const s of [500, 0]) await expect(send(s)).rejects.toThrow(Errors.PostmarkError);
+  // Nothing listens at the test address, so nothing was sent.
+  await expect(new PostmarkMailer("t").send({ from: "a", to: "b", subject: "s", text: "t" })).rejects.toThrow(MailRetryableError);
 });

@@ -1,6 +1,9 @@
 import { z } from "zod";
 
-const schema = z
+const isExample = (s: string) => s.startsWith("development-only") || /:dev_\w+@/.test(s);
+
+/** Exported for tests. */
+export const schema = z
   .object({
     APP_DATABASE_URL: z.url(),
     SYSTEM_DATABASE_URL: z.url(),
@@ -10,6 +13,8 @@ const schema = z
     SYSTEM_EMAIL_FROM: z.string().min(3),
     EMAIL_MODE: z.enum(["file", "postmark"]),
     POSTMARK_SERVER_TOKEN: z.string().optional(),
+    // Changed only by the failure drill, which uses a stand-in for Postmark.
+    POSTMARK_API_URL: z.url().default("https://api.postmarkapp.com"),
     MODEL: z.string().min(1).default("gemini-helium"),
     // For all organisations together, because whoever runs this service pays for all of them.
     AI_MONTHLY_LIMIT_USD: z.coerce.number().positive().default(100),
@@ -31,6 +36,11 @@ const schema = z
   })
   .refine((e) => !e.LINEAR_CLIENT_ID || (e.LINEAR_CLIENT_SECRET && e.LINEAR_WEBHOOK_SECRET && e.CREDENTIALS_KEYS.length), {
     message: "LINEAR_CLIENT_ID also needs LINEAR_CLIENT_SECRET, LINEAR_WEBHOOK_SECRET and CREDENTIALS_KEYS",
+  })
+  // The values in .env.example are public, so anyone could sign in or read stored credentials with them.
+  .refine((e) => ["localhost", "127.0.0.1"].includes(new URL(e.APP_URL).hostname)
+    || ![e.BETTER_AUTH_SECRET, e.POSTMARK_WEBHOOK_PASSWORD, e.APP_DATABASE_URL, e.SYSTEM_DATABASE_URL, ...e.CREDENTIALS_KEYS.map(String)].some(isExample), {
+    message: "Secrets from .env.example work only on localhost. Make new ones.",
   });
 
 export const env = schema.parse(process.env);

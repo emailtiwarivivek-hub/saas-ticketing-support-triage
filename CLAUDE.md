@@ -5,7 +5,7 @@
 - Agent quality: `npm run eval` (see `evals/README.md`). It calls the real Gemini API and costs money, so ask first. `--rules-only` is free.
 - If `npm test` ends with "Worker exited unexpectedly with exit code 3221226505", Node itself crashed (Windows, cause unknown) and some tests did not run. Run it again; it is not a pass.
 - One test file: `npx vitest run tests/core/sla.test.ts`
-- Before calling work done: `npm test`, `npm run typecheck`, `npm run lint`; for screens or email flow also `npm run e2e`
+- Before calling work done: `npm test`, `npm run typecheck`, `npm run lint`; for screens or email flow also `npm run e2e`, for the worker, sending or restoring also `npm run drill`
 
 # Rules the code cannot show
 - Build in the order of `docs/superpowers/plans/`. `COMPLETE-PLAN.md` is a merged copy; edit the originals.

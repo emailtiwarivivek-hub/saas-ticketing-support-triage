@@ -164,13 +164,17 @@ All earlier constraints apply. Also:
 - One address, `/api/health/problems`, names every problem. An outside uptime monitor watches it, so alerts still work when our worker or email is down.
 - A connection needing attention stays an email to that organisation's admins, because only they can fix it.
 - CI runs the free, rules-only evaluation. The full one costs money and is run by hand when `src/agent/` or `src/packs/` changes.
-- CI has not run yet: the repository has no GitHub remote.
+- CI runs on GitHub and passes.
+- `npm run drill` rehearses the restore and the failure drills of Task 6 on one computer and in CI. Both must be repeated on the host, with its own backups.
+- The restore needed a tool, `src/db/after-restore.ts`: waiting automatic replies and approved changes could have run twice, and erased people would have come back.
+- The drill found that replies were not tried again when Postmark could not be reached at all. Fixed.
+- The app and worker refuse the example secrets outside localhost, because the repository is public.
 
 **Files:** `Dockerfile`, `src/app/api/health/route.ts`, `src/worker/heartbeat.ts`, `.github/workflows/ci.yml`, `docs/runbook.md`
 
 - [ ] **Choose a host.** Requirements: containers for app and worker, managed Postgres with point-in-time restore, a region that suits the partner, support for non-superuser roles and forced RLS. Compare two options on cost and region, then ask the owner before creating accounts.
 - [ ] Separate staging and production, each with its own keys and email domain. Secrets stay in the host's secret store.
-- [ ] CI runs unit, database, browser and type checks on every change. Evaluations run when `src/agent/` or `src/packs/` changes.
+- [x] CI runs unit, database, browser and type checks on every change. Evaluations run when `src/agent/` or `src/packs/` changes.
 - [x] Database changes are backward compatible with the running version, so a rollback is safe.
 - [x] **Alerts:** oldest waiting job over 5 minutes; no worker heartbeat for 2 minutes; inbound email errors; replies in `unknown`; model failures over 10%; a connection needing attention. Test each alert by causing it.
 - [ ] **Restore drill:** restore yesterday's backup into a new database, run the isolation tests, record time taken. Aim for at most 1 hour of lost data and 4 hours to recover.

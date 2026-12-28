@@ -12,7 +12,7 @@ One image, built from `Dockerfile`:
 | Worker | `node --import tsx src/worker/index.ts` | app, system |
 | Database changes | `node --import tsx src/db/migrate.ts` | owner, system |
 
-Settings are listed in the README. Keep them in the host's secret store. Staging and production have their own keys, database and email domain.
+Settings are listed in the README. Keep them in the host's secret store. The secrets in `.env.example` are public, so the app and worker refuse to start with them anywhere but on localhost. Staging and production have their own keys, database and email domain.
 
 ## Release
 
@@ -55,7 +55,7 @@ Do nothing at first: each ticket is tried again for about an hour. Tell teams th
 
 ## Email outage
 
-- **Postmark is down:** replies are tried 5 times over some minutes, then marked "Delivery failed" with a "Send again" button. Incoming email waits at Postmark, which sends it again.
+- **Postmark is down:** replies are tried 5 more times over about 15 minutes, then marked "Delivery failed" with a "Send again" button. If the connection breaks while sending, we cannot know: the reply is marked unknown and is not sent again by itself. Incoming email waits at Postmark, which sends it again.
 - **An email could not be read:** the raw email stays in `app.inbound_emails`, with the field names in `error`. Fix the reader, then queue a `process-inbound` job for that row.
 
 ## Suspected data leak
@@ -90,14 +90,21 @@ Do nothing at first: each ticket is tried again for about an hour. Tell teams th
 
 ## Restore
 
-Goal: lose at most 1 hour of data, and be back within 4 hours. **Not practised yet**: this needs the hosted database.
+Goal: lose at most 1 hour of data, and be back within 4 hours. Practised only on one computer with a small database, by `npm run drill`. Practise it with the host's own backups before the first customer.
 
 1. Stop the app and worker.
 2. Restore to a point in time into a **new** database. Do not overwrite the old one.
-3. Check that the three roles exist without superuser or `bypassrls`, and that every `app` table has row-level security forced:
-   `select relname from pg_class where relnamespace = 'app'::regnamespace and relkind = 'r' and not (relrowsecurity and relforcerowsecurity)` must return nothing.
-4. Before starting the worker, clear jobs that may already have run after the restore point, or replies could be sent twice:
-   `update app.messages set delivery = 'unknown' where delivery in ('queued', 'sending')`, run for each organisation. A person then decides on each one.
-5. Erase again anyone who was erased after the restore point. The old database's `app.audit_events` lists them.
-6. Point the settings at the new database, start the app and worker, and check `/api/health/problems`.
-7. Write down how long it took.
+3. Point `APP_DATABASE_URL` and `SYSTEM_DATABASE_URL` at the new database. If the old one can still be read, set `OLD_APP_DATABASE_URL` and `OLD_SYSTEM_DATABASE_URL` too.
+4. Run `node --import tsx src/db/after-restore.ts`, before the app and worker start. If it says "Do not start yet", fix that first. It
+   - checks the database roles, and that every table separates organisations;
+   - marks waiting replies as unknown and stops waiting automatic ones, because they may have been sent already. A person decides on each;
+   - lets approved changes in Linear first look for an earlier result;
+   - erases again every customer and organisation that was erased after the restore point, as recorded in the old database. Without the old database, do this by hand.
+5. Start the app and worker, and check `/api/health/problems`. `replies-unknown` is expected.
+6. Emails that arrived after the restore point are missing. Find them in Postmark's activity or in the old database.
+7. Look at the AI costs of this month at Google: ours start again from the restore point.
+8. Write down how long it took.
+
+## Practise failures
+
+`npm run drill` takes a few minutes, uses the browser tests' database and stand-ins for Gemini, Postmark and Linear, and costs nothing. It stops and kills the worker, makes Gemini and Postmark unreachable, expires a Linear connection, and restores a backup. Each time it checks that no ticket is lost and nothing is sent twice. GitHub runs it on every push.
