@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { findProblems } from "../../src/core/health";
 import { organization } from "../../src/db/auth-schema";
 import { systemDb, systemPool } from "../../src/db/client";
-import { agentRuns, inboundEmails, messages } from "../../src/db/schema";
+import { agentRuns, inboundEmails, messages, totalSpend } from "../../src/db/schema";
 import { withTenant } from "../../src/db/tenant";
 import { resetDb } from "../helpers/db";
 import { ticketFrom } from "../helpers/tickets";
@@ -62,4 +62,15 @@ test("model failures are reported above 10% of the last hour's calls, added up o
   expect(await findProblems()).toEqual([]);
   await runs("unavailable", 1);
   expect(await findProblems()).toEqual(["model-failures"]);
+});
+
+test("the total AI limit is reported from 80%, this month only", async () => {
+  const add = (month: string, usd: string) => withTenant("org_a", (tx) => tx.insert(totalSpend).values({ month, usd })
+    .onConflictDoUpdate({ target: totalSpend.month, set: { usd } }));
+  const month = new Date().toISOString().slice(0, 7);
+  await add("2020-01", "100");
+  await add(month, "79");
+  expect(await findProblems()).toEqual([]);
+  await add(month, "80");
+  expect(await findProblems()).toEqual(["ai-limit"]);
 });

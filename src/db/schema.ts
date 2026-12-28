@@ -372,5 +372,8 @@ export const orgLookup = control.table("org_lookup", {
   expiresAt: time("expires_at"),
 }, (t) => [unique().on(t.kind, t.keyHash)]);
 
+/** What all organisations together spent on AI in a month ("2026-12"), with the most that calls in progress can cost. Deleted organisations still count. */
+export const totalSpend = control.table("total_spend", { month: text("month").primaryKey(), usd: numeric("usd", { precision: 12, scale: 6 }).notNull() });
+
 /** Switches for whoever runs the service. A row means "on". The app can only read them. See docs/runbook.md. */
 export const flags = control.table("flags", { name: text("name").$type<"auto_send_stopped">().primaryKey() });

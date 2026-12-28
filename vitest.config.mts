@@ -12,5 +12,6 @@ export default defineConfig({
     maxWorkers: WORKERS,
     // Most tests use a real database, which is slow on a busy computer.
     testTimeout: 20_000,
+    hookTimeout: 20_000,
   },
 });

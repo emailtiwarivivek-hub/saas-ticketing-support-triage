@@ -11,6 +11,8 @@ const schema = z
     EMAIL_MODE: z.enum(["file", "postmark"]),
     POSTMARK_SERVER_TOKEN: z.string().optional(),
     MODEL: z.string().min(1).default("gemini-helium"),
+    // For all organisations together, because whoever runs this service pays for all of them.
+    AI_MONTHLY_LIMIT_USD: z.coerce.number().positive().default(100),
     // Without it, tickets work and show "AI unavailable".
     GEMINI_API_KEY: z.string().optional(),
     // Base64 keys of 32 bytes for stored credentials, separated by commas. The last one encrypts; the others still decrypt.

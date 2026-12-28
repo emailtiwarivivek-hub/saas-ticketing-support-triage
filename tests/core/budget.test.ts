@@ -1,5 +1,5 @@
 import { getSpend, reserve, setLimit, settle } from "../../src/core/budget";
-import { agentRuns, spendReservations } from "../../src/db/schema";
+import { agentRuns, spendReservations, totalSpend } from "../../src/db/schema";
 import { withTenant } from "../../src/db/tenant";
 import { alertBudget } from "../../src/worker/budget-alert";
 import { createOrg, joinOrg, signedInUser } from "../helpers/auth";
@@ -24,7 +24,7 @@ test("a cheaper call than reserved leaves room for the next one", async () => {
   await limit(1);
   const id = await reserve("org_a", null, 0.9);
   expect(await reserve("org_a", null, 0.9)).toBeNull();
-  await withTenant("org_a", (tx) => settle(tx, "org_a", id!));
+  await withTenant("org_a", (tx) => settle(tx, "org_a", id!, 0.05));
   await spend(0.05);
   expect(await reserve("org_a", null, 0.9)).not.toBeNull();
 });
@@ -89,4 +89,34 @@ test("the warning goes to admins only", async () => {
   const send = vi.fn(async () => {});
   await alertBudget({ orgId: org.id, percent: 100 }, { send });
   expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ to: "owner@x.com", text: expect.stringContaining("$25") }));
+});
+
+const month = new Date().toISOString().slice(0, 7);
+const setTotal = (usd: number) => withTenant("org_a", (tx) => tx.insert(totalSpend).values({ month, usd: String(usd) })
+  .onConflictDoUpdate({ target: totalSpend.month, set: { usd: String(usd) } }));
+const total = async () => Number((await withTenant("org_a", (tx) => tx.select().from(totalSpend)))[0].usd);
+
+test("20 organisations at once never pass the total limit", async () => {
+  await setTotal(99);
+  const ids = await Promise.all(Array.from({ length: 20 }, (_, i) => reserve(`org_${i}`, null, 0.3)));
+  expect(ids.filter(Boolean)).toHaveLength(3);
+  expect(await total()).toBeCloseTo(99.9);
+});
+
+test("the total keeps the real cost of a call, and nothing of a refused or crashed one", async () => {
+  const id = await reserve("org_a", null, 0.9);
+  expect(await total()).toBeCloseTo(0.9);
+  await withTenant("org_a", (tx) => settle(tx, "org_a", id!, 0.05));
+  expect(await total()).toBeCloseTo(0.05);
+  await limit(1);
+  await reserve("org_a", null, 0.9);
+  expect(await reserve("org_a", null, 0.9)).toBeNull();
+  expect(await total()).toBeCloseTo(0.95);
+  await withTenant("org_a", (tx) => tx.delete(spendReservations));
+  await setTotal(0.9);
+  // Just after a month starts, this belongs to the month before.
+  const createdAt = new Date(Date.now() - 16 * 60_000);
+  await withTenant("org_a", (tx) => tx.insert(spendReservations).values({ orgId: "org_a", usd: "0.9", createdAt }));
+  await reserve("org_a", null, 0.2);
+  expect(await total()).toBeCloseTo(createdAt.toISOString().startsWith(month) ? 0.2 : 1.1);
 });

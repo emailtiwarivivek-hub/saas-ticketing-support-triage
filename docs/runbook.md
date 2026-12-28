@@ -32,6 +32,7 @@ Every database change must work with the version that is still running: add firs
 | `inbound-email` | An email from the last day was not turned into a ticket | See "Email outage" |
 | `replies-unknown` | We cannot tell whether a reply was sent, in the last day | A teammate checks Postmark's activity, then uses "Send again" on the ticket only if it was not sent |
 | `model-failures` | Over 10% of the last hour's model calls failed, from 10 calls | See "Model outage" |
+| `ai-limit` | All organisations together used 80% of `AI_MONTHLY_LIMIT_USD`. At 100% the AI stops for everyone and tickets go on without it. | Look for an organisation that spends unusually much. Then raise the limit and restart the app and worker, or wait for the next month (UTC). |
 | `check-failed` | The check itself failed | Usually the database. Look at `/api/health`. |
 
 A Linear connection that needs attention is not listed: its organisation's admins get an email, because only they can fix it.
@@ -72,7 +73,8 @@ Do nothing at first: each ticket is tried again for about an hour. Tell teams th
 
 ## Before opening sign-up to everyone
 
-- Each new organisation may spend $25 a month on AI, and anyone can create one. There is no limit over all organisations yet: add one, or close sign-up.
+- Set `AI_MONTHLY_LIMIT_USD` to what you can afford. Anyone can create an organisation, so a stranger could still use it up and pause the AI for everyone.
+- Set a budget at Google too. A call that fails or times out counts as free here, but Google may charge for it.
 - The host's proxy must replace `x-forwarded-for`, or limits per IP address can be avoided.
 
 ## Changing keys

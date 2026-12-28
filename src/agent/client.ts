@@ -38,7 +38,7 @@ export class GeminiModelClient implements ModelClient {
       withTenant(ctx.orgId, async (tx) => {
         await tx.insert(agentRuns).values({
           orgId: ctx.orgId, ticketId: ctx.ticketId, step, model: MODEL, durationMs: Math.round(performance.now() - started), ...run });
-        await settle(tx, ctx.orgId, reservation);
+        await settle(tx, ctx.orgId, reservation, Number(run.costUsd ?? 0));
       });
 
     let response;

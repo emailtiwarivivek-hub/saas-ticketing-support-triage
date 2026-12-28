@@ -55,6 +55,7 @@ Customers can also write through the public form at `/form/{organisation}`.
 | `INBOUND_DOMAIN` | Customers write to `{organisation}@INBOUND_DOMAIN` |
 | `SYSTEM_EMAIL_FROM` | Sender of sign-up and invitation emails |
 | `GEMINI_API_KEY`, `MODEL` | For the agent. A new model needs a price in `src/agent/models.ts`. |
+| `AI_MONTHLY_LIMIT_USD` | The most all organisations together may spend on AI in a month. $100 unless set. |
 | `CREDENTIALS_KEYS` | Encrypts the access of connected services: `openssl rand -base64 32`. To change it, add the new key after a comma. |
 | `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET`, `LINEAR_WEBHOOK_SECRET` | Optional, see Linear below |
 | `EMAIL_MODE` | `file` or `postmark` |
@@ -105,4 +106,4 @@ Automatic replies turn themselves off after a serious mistake, too many bad ones
 
 ## Spending limits
 
-Each organisation has a monthly limit for AI, $25 unless an admin changes it under AI, and $500 at most. One ticket can cost at most $1. At a limit, tickets continue without AI.
+Each organisation has a monthly limit for AI, $25 unless an admin changes it under AI, and $500 at most. One ticket can cost at most $1. All organisations together share `AI_MONTHLY_LIMIT_USD`. At a limit, tickets continue without AI.

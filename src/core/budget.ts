@@ -1,6 +1,7 @@
 import { and, eq, lt, sql } from "drizzle-orm";
-import { agentRuns, budgets, spendReservations } from "../db/schema";
+import { agentRuns, budgets, spendReservations, totalSpend } from "../db/schema";
 import { withTenant, type Tx } from "../db/tenant";
+import { env } from "../env";
 import { enqueue } from "../worker/queue";
 import { audit } from "./audit";
 
@@ -18,7 +19,8 @@ export async function reserve(orgId: string, ticketId: string | null, maxUsd: nu
     await tx.insert(budgets).values({ orgId, monthlyLimitUsd: String(DEFAULT_LIMIT_USD) }).onConflictDoNothing();
     // Locked, so calls that start together are counted one after the other.
     const [budget] = await tx.select().from(budgets).where(eq(budgets.orgId, orgId)).for("update");
-    await tx.delete(spendReservations).where(and(eq(spendReservations.orgId, orgId), lt(spendReservations.createdAt, sql`now() - ${RESERVED_FOR}`)));
+    const crashed = await tx.delete(spendReservations)
+      .where(and(eq(spendReservations.orgId, orgId), lt(spendReservations.createdAt, sql`now() - ${RESERVED_FOR}`))).returning();
 
     const { rows: [used] } = await tx.execute<{ month: string; spent: number; reserved: number; ticket: number }>(sql`select
       to_char(now() at time zone 'UTC', 'YYYY-MM') as month,
@@ -36,14 +38,35 @@ export async function reserve(orgId: string, ticketId: string | null, maxUsd: nu
       await enqueue(tx, "budget-alert", { orgId, percent: percent as 80 | 100 });
     }
     if (used.spent + used.reserved + maxUsd > limit || used.ticket + maxUsd > TICKET_LIMIT_USD) return null;
+    // Last, because every organisation waits for this one row.
+    for (const r of crashed) await giveBack(tx, r, 0);
+    if (!await claimTotal(tx, maxUsd)) return null;
     const [{ id }] = await tx.insert(spendReservations).values({ orgId, ticketId, usd: maxUsd.toFixed(6) }).returning({ id: spendReservations.id });
     return id;
   });
 }
 
+/** Counts a call in the total of all organisations. False if that would pass the total limit. */
+async function claimTotal(tx: Tx, usd: number): Promise<boolean> {
+  const limit = env.AI_MONTHLY_LIMIT_USD;
+  if (usd > limit) return false;
+  const rows = await tx.insert(totalSpend).values({ month: sql`to_char(now() at time zone 'UTC', 'YYYY-MM')`, usd: usd.toFixed(6) })
+    .onConflictDoUpdate({ target: totalSpend.month, set: { usd: sql`${totalSpend.usd} + excluded.usd` },
+      setWhere: sql`${totalSpend.usd} + excluded.usd <= ${limit}::numeric` }).returning();
+  return rows.length > 0;
+}
+
+/** Corrects the total, in the month the call was counted in. */
+async function giveBack(tx: Tx, held: typeof spendReservations.$inferSelect, actualUsd: number): Promise<void> {
+  await tx.update(totalSpend).set({ usd: sql`${totalSpend.usd} - ${held.usd}::numeric + ${actualUsd.toFixed(6)}::numeric` })
+    .where(eq(totalSpend.month, held.createdAt.toISOString().slice(0, 7)));
+}
+
 /** Call in the transaction that records the real cost, so the money is never counted twice or not at all. */
-export async function settle(tx: Tx, orgId: string, reservationId: string): Promise<void> {
-  await tx.delete(spendReservations).where(and(eq(spendReservations.orgId, orgId), eq(spendReservations.id, reservationId)));
+export async function settle(tx: Tx, orgId: string, reservationId: string, actualUsd: number): Promise<void> {
+  const [held] = await tx.delete(spendReservations)
+    .where(and(eq(spendReservations.orgId, orgId), eq(spendReservations.id, reservationId))).returning();
+  if (held) await giveBack(tx, held, actualUsd);
 }
 
 export async function getSpend(tx: Tx, orgId: string): Promise<{ limitUsd: number; spentUsd: number }> {

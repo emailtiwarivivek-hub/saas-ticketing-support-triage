@@ -191,7 +191,7 @@ All earlier constraints apply. Also:
 - Medium: password guessing was limited per IP address only. Now also 10 attempts per account in 15 minutes.
 - Medium: invitations could be used to send spam. Now 30 an hour per IP address, and 5 organisations per person.
 - Low: headers against framing and leaking links; sign-in errors are logged without details.
-- Open: no AI spending limit over all organisations together (see the runbook, "Before opening sign-up to everyone").
+- Medium: free accounts could together run up an unlimited AI bill. `AI_MONTHLY_LIMIT_USD` now limits all organisations together.
 
 - [ ] Run failure drills in staging: stop the worker, block the model API, block Postmark, expire a connection. No ticket is lost in any of them.
 - [ ] With the partner, enable auto-send for `how_to` only. Review every automatic reply for the first 2 weeks.
