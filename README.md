@@ -52,6 +52,7 @@ Customers can also write through the public form at `/form/{organisation}`.
 | `SYSTEM_DATABASE_URL` | Logins and the job queue |
 | `APP_URL` | Public address of the app |
 | `BETTER_AUTH_SECRET` | At least 32 random characters: `openssl rand -base64 32` |
+| `CLIENT_IP_HEADER` | The header in which the host's proxy puts the visitor's address. `x-forwarded-for` unless set. Visitors must not be able to set it. |
 | `INBOUND_DOMAIN` | Customers write to `{organisation}@INBOUND_DOMAIN` |
 | `SYSTEM_EMAIL_FROM` | Sender of sign-up and invitation emails |
 | `GEMINI_API_KEY`, `MODEL` | For the agent. A new model needs a price in `src/agent/models.ts`. |
@@ -62,7 +63,7 @@ Customers can also write through the public form at `/form/{organisation}`.
 | `POSTMARK_SERVER_TOKEN` | Needed when `EMAIL_MODE=postmark` |
 | `POSTMARK_WEBHOOK_USER`, `POSTMARK_WEBHOOK_PASSWORD` | Protect the webhook; choose a long random password |
 
-To run it in production, see [docs/runbook.md](docs/runbook.md). Create the three database roles and the `pgboss` schema from `docker/init.sql` by hand, with real passwords.
+To run it in production, see [docs/runbook.md](docs/runbook.md). `render.yaml` sets everything up on Render. There, `DATABASE_HOST`, `DATABASE_NAME` and `*_DATABASE_PASSWORD` replace the database addresses, and `ADMIN_DATABASE_URL` lets the database changes create our three database users.
 
 ## Checks
 
@@ -71,6 +72,7 @@ npm test
 npm run typecheck
 npm run lint
 npm run e2e        # builds the app, then drives it in Chrome on ports 3101 to 3103
+npm run rehearse   # runs the real image with the settings of render.yaml, on a new database in Docker; port 3105
 npm run drill      # causes outages and a restore on purpose, with stand-ins; ports 3101 to 3104
 ```
 

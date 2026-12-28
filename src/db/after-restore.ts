@@ -5,6 +5,7 @@ import { NotFoundError } from "../core/errors";
 import { organization } from "./auth-schema";
 import { systemDb, systemPool } from "./client";
 import { withTenant } from "./tenant";
+import { withDatabaseUrls } from "./urls";
 
 /** The database that was replaced, if it can still be read. */
 type Old = { app: string; system: string };
@@ -72,7 +73,7 @@ async function readOld(old: Old, orgId: string): Promise<{ org: boolean; contact
 }
 
 if (process.argv[1]?.endsWith("after-restore.ts")) {
-  const { OLD_APP_DATABASE_URL: app, OLD_SYSTEM_DATABASE_URL: system } = process.env;
+  const { OLD_APP_DATABASE_URL: app, OLD_SYSTEM_DATABASE_URL: system } = withDatabaseUrls(process.env);
   if (Boolean(app) !== Boolean(system)) throw new Error("Set both OLD_APP_DATABASE_URL and OLD_SYSTEM_DATABASE_URL, or neither");
   checkUnused().then(() => afterRestore(app && system ? { app, system } : undefined)).then((done) => {
     console.log("Ready to start.", done);

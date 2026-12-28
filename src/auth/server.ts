@@ -19,6 +19,7 @@ export const auth = betterAuth({
   baseURL: env.APP_URL,
   secret: env.BETTER_AUTH_SECRET,
   database: drizzleAdapter(systemDb, { provider: "pg", schema }),
+  advanced: { ipAddress: { ipAddressHeaders: [env.CLIENT_IP_HEADER] } },
   // Stored in Postgres so limits survive restarts and apply across app instances.
   rateLimit: {
     storage: "database",

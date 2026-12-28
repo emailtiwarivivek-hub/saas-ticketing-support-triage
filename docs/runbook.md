@@ -1,6 +1,6 @@
 # Runbook
 
-For whoever runs the service. Nothing is hosted yet, so steps that depend on the host say so.
+For whoever runs the service. It is set up for Render, but not online yet. `npm run rehearse` has shown that the setup works in Docker here; Render itself is untested.
 
 ## What runs
 
@@ -14,9 +14,30 @@ One image, built from `Dockerfile`:
 
 Settings are listed in the README. Keep them in the host's secret store. The secrets in `.env.example` are public, so the app and worker refuse to start with them anywhere but on localhost. Staging and production have their own keys, database and email domain.
 
+## First time on Render
+
+You need a Render account, a Postmark server and an email domain. Costs start as soon as step 2 is done; see render.com/pricing.
+
+1. Choose the region now: it cannot be changed later. `render.yaml` says `frankfurt` in four places. The others are `virginia`, `ohio`, `oregon` and `singapore`.
+2. In Render: New, Blueprint, choose this repository. It asks for:
+   - `APP_URL`: the address people will use, such as `https://desk.example.com`
+   - `INBOUND_DOMAIN`, `SYSTEM_EMAIL_FROM` and `POSTMARK_SERVER_TOKEN`: see "Postmark" in the README
+   - `GEMINI_API_KEY` and the three `LINEAR_` values: leave empty to start without them
+   
+   Render makes all other passwords itself.
+3. The first start of the app and worker fails, because the database is still empty. Open `support-desk-release` and choose "Trigger Run". Its log ends with "Database is up to date."
+4. Deploy `support-desk-worker`, then `support-desk-app`.
+5. Add your domain to `support-desk-app`.
+6. Give Postmark its webhook address, with `POSTMARK_WEBHOOK_PASSWORD` from the group `support-desk-shared`. In the address, write `+` as `%2B`, `/` as `%2F` and `=` as `%3D`.
+7. **Check that limits per visitor work.** Sign in with a wrong password four times within 10 seconds: the fourth must say "Too many requests". At once, try from a phone without Wi-Fi: it must not say that. If it does, `CLIENT_IP_HEADER` is wrong for this host.
+8. Point an uptime monitor at `/api/health/problems`.
+9. Before real customers: practise "Restore" below, and move the Render workspace to Pro, which can restore the last 7 days instead of 3.
+
 ## Release
 
-1. Run the database changes. 2. Replace the worker. 3. Replace the app.
+Nothing deploys by itself.
+
+1. Deploy `support-desk-release`, then "Trigger Run". Wait for "Database is up to date." 2. Deploy the worker. 3. Deploy the app.
 
 Every database change must work with the version that is still running: add first, and remove a column only in a later release, once nothing uses it. Then going back means starting the previous image. Never undo a database change by hand.
 
@@ -75,13 +96,13 @@ Do nothing at first: each ticket is tried again for about an hour. Tell teams th
 
 - Set `AI_MONTHLY_LIMIT_USD` to what you can afford. Anyone can create an organisation, so a stranger could still use it up and pause the AI for everyone.
 - Set a budget at Google too. A call that fails or times out counts as free here, but Google may charge for it.
-- The host's proxy must replace `x-forwarded-for`, or limits per IP address can be avoided.
+- Do step 7 of "First time on Render", or limits per visitor may block everyone or nobody.
 
 ## Changing keys
 
 | Key | How | Effect |
 |---|---|---|
-| Database passwords | `alter role … password`, then restart | Short interruption |
+| Database passwords | Change them in `support-desk-shared` (the owner's in `support-desk-release`), trigger the release job, then restart the app and worker | Short interruption |
 | `BETTER_AUTH_SECRET` | Replace and restart | Everyone signs in again. "Is it solved?" links that were already sent stop working. |
 | `CREDENTIALS_KEYS` | Add the new key after a comma, keep the old ones | None. An old key that leaked still opens old rows, so those organisations must also connect again. |
 | `LINEAR_CLIENT_SECRET`, `LINEAR_WEBHOOK_SECRET` | Change in Linear, then here | Webhooks fail until both match. The daily check catches up. |
@@ -94,8 +115,8 @@ Goal: lose at most 1 hour of data, and be back within 4 hours. Practised only on
 
 1. Stop the app and worker.
 2. Restore to a point in time into a **new** database. Do not overwrite the old one.
-3. Point `APP_DATABASE_URL` and `SYSTEM_DATABASE_URL` at the new database. If the old one can still be read, set `OLD_APP_DATABASE_URL` and `OLD_SYSTEM_DATABASE_URL` too.
-4. Run `node --import tsx src/db/after-restore.ts`, before the app and worker start. If it says "Do not start yet", fix that first. It
+3. Point `DATABASE_HOST` of the app, worker and release job at the new database, and check that `DATABASE_NAME` is still right. If the old one can still be read, set `OLD_DATABASE_HOST` to it on the worker. Elsewhere than on Render, change the `*_DATABASE_URL` settings instead.
+4. Run `node --import tsx src/db/after-restore.ts`, before the app and worker start. On Render, run it as a one-off job of the worker. If it says "Do not start yet", fix that first. It
    - checks the database roles, and that every table separates organisations;
    - marks waiting replies as unknown and stops waiting automatic ones, because they may have been sent already. A person decides on each;
    - lets approved changes in Linear first look for an earlier result;

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { withDatabaseUrls } from "./db/urls";
 
 const isExample = (s: string) => s.startsWith("development-only") || /:dev_\w+@/.test(s);
 
@@ -9,6 +10,8 @@ export const schema = z
     SYSTEM_DATABASE_URL: z.url(),
     APP_URL: z.url(),
     BETTER_AUTH_SECRET: z.string().min(32),
+    // Where the host's proxy puts the visitor's address. Limits per visitor rely on it, so visitors must not be able to set it.
+    CLIENT_IP_HEADER: z.string().min(1).default("x-forwarded-for"),
     INBOUND_DOMAIN: z.string().min(1).toLowerCase(),
     SYSTEM_EMAIL_FROM: z.string().min(3),
     EMAIL_MODE: z.enum(["file", "postmark"]),
@@ -43,4 +46,4 @@ export const schema = z
     message: "Secrets from .env.example work only on localhost. Make new ones.",
   });
 
-export const env = schema.parse(process.env);
+export const env = schema.parse(withDatabaseUrls(process.env));

@@ -2,7 +2,9 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
 import { PgBoss } from "pg-boss";
-import { QUEUES } from "../worker/queue";
+import { QUEUES } from "../worker/queues";
+import { createUsers } from "./create-users";
+import { withDatabaseUrls } from "./urls";
 
 export async function migrateDatabase(ownerUrl: string, systemUrl: string) {
   const owner = new Pool({ connectionString: ownerUrl, max: 1 });
@@ -33,10 +35,13 @@ export async function migrateDatabase(ownerUrl: string, systemUrl: string) {
 }
 
 if (process.argv[1]?.endsWith("migrate.ts")) {
-  const { OWNER_DATABASE_URL, SYSTEM_DATABASE_URL } = process.env;
+  const { ADMIN_DATABASE_URL, OWNER_DATABASE_URL, APP_DATABASE_URL, SYSTEM_DATABASE_URL } = withDatabaseUrls(process.env);
   if (!OWNER_DATABASE_URL || !SYSTEM_DATABASE_URL)
     throw new Error("OWNER_DATABASE_URL and SYSTEM_DATABASE_URL are required");
-  migrateDatabase(OWNER_DATABASE_URL, SYSTEM_DATABASE_URL).then(
+  if (ADMIN_DATABASE_URL && !APP_DATABASE_URL) throw new Error("ADMIN_DATABASE_URL also needs APP_DATABASE_URL");
+  // Only on a host: here docker/init.sql made the users.
+  const users = ADMIN_DATABASE_URL ? createUsers(ADMIN_DATABASE_URL, [OWNER_DATABASE_URL, APP_DATABASE_URL!, SYSTEM_DATABASE_URL]) : Promise.resolve();
+  users.then(() => migrateDatabase(OWNER_DATABASE_URL, SYSTEM_DATABASE_URL)).then(
     () => { console.log("Database is up to date."); process.exit(0); },
     (e) => { console.error(e); process.exit(1); },
   );

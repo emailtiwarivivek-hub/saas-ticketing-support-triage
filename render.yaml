@@ -1,0 +1,116 @@
+# Everything Render needs to run this. How to use it: docs/runbook.md, "First time on Render".
+# Nothing deploys by itself: the order of a release matters.
+databases:
+  - name: support-desk-db
+    region: frankfurt # Cannot be changed later
+    plan: 0.5c-1g
+    postgresMajorVersion: "17"
+    databaseName: support
+    user: desk_admin
+    diskSizeGB: 10
+    storageAutoscalingEnabled: true
+    ipAllowList: [] # Only our own services can connect
+
+envVarGroups:
+  # The app and worker must agree on these.
+  - name: support-desk-shared
+    envVars:
+      - key: DATABASE_NAME
+        value: support
+      - key: APP_DATABASE_PASSWORD
+        generateValue: true
+      - key: SYSTEM_DATABASE_PASSWORD
+        generateValue: true
+      - key: BETTER_AUTH_SECRET
+        generateValue: true
+      - key: CREDENTIALS_KEYS
+        generateValue: true
+      - key: POSTMARK_WEBHOOK_USER
+        value: postmark
+      - key: POSTMARK_WEBHOOK_PASSWORD
+        generateValue: true
+      - key: EMAIL_MODE
+        value: postmark
+      - key: AI_MONTHLY_LIMIT_USD
+        value: "100"
+      # Render's own proxy, Cloudflare, sets it and replaces what a visitor sends.
+      - key: CLIENT_IP_HEADER
+        value: cf-connecting-ip
+
+services:
+  # Database changes. Started by hand for each release; only this job has the owner's and admin's passwords.
+  - type: cron
+    name: support-desk-release
+    runtime: docker
+    region: frankfurt
+    plan: 0.5c-512mb
+    autoDeployTrigger: "off"
+    schedule: "0 4 1 1 *" # Required. Repeating it is harmless.
+    dockerCommand: node --import tsx src/db/migrate.ts
+    envVars:
+      - fromGroup: support-desk-shared
+      - key: OWNER_DATABASE_PASSWORD
+        generateValue: true
+      - key: DATABASE_HOST
+        fromDatabase: { name: support-desk-db, property: host }
+      - key: ADMIN_DATABASE_URL
+        fromDatabase: { name: support-desk-db, property: connectionString }
+
+  - type: web
+    name: support-desk-app
+    runtime: docker
+    region: frankfurt
+    plan: 0.5c-512mb
+    autoDeployTrigger: "off"
+    healthCheckPath: /api/health
+    envVars:
+      - fromGroup: support-desk-shared
+      - key: PORT
+        value: "3100"
+      - key: DATABASE_HOST
+        fromDatabase: { name: support-desk-db, property: host }
+      # Render asks for these once.
+      - key: APP_URL
+        sync: false
+      - key: INBOUND_DOMAIN
+        sync: false
+      - key: SYSTEM_EMAIL_FROM
+        sync: false
+      - key: POSTMARK_SERVER_TOKEN
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: LINEAR_CLIENT_ID
+        sync: false
+      - key: LINEAR_CLIENT_SECRET
+        sync: false
+      - key: LINEAR_WEBHOOK_SECRET
+        sync: false
+
+  - type: worker
+    name: support-desk-worker
+    runtime: docker
+    region: frankfurt
+    plan: 0.5c-512mb
+    autoDeployTrigger: "off"
+    dockerCommand: node --import tsx src/worker/index.ts
+    envVars:
+      - fromGroup: support-desk-shared
+      - key: DATABASE_HOST
+        fromDatabase: { name: support-desk-db, property: host }
+      - key: APP_URL
+        fromService: { type: web, name: support-desk-app, envVarKey: APP_URL }
+      - key: INBOUND_DOMAIN
+        fromService: { type: web, name: support-desk-app, envVarKey: INBOUND_DOMAIN }
+      - key: SYSTEM_EMAIL_FROM
+        fromService: { type: web, name: support-desk-app, envVarKey: SYSTEM_EMAIL_FROM }
+      - key: POSTMARK_SERVER_TOKEN
+        fromService: { type: web, name: support-desk-app, envVarKey: POSTMARK_SERVER_TOKEN }
+      - key: GEMINI_API_KEY
+        fromService: { type: web, name: support-desk-app, envVarKey: GEMINI_API_KEY }
+      - key: LINEAR_CLIENT_ID
+        fromService: { type: web, name: support-desk-app, envVarKey: LINEAR_CLIENT_ID }
+      - key: LINEAR_CLIENT_SECRET
+        fromService: { type: web, name: support-desk-app, envVarKey: LINEAR_CLIENT_SECRET }
+      - key: LINEAR_WEBHOOK_SECRET
+        fromService: { type: web, name: support-desk-app, envVarKey: LINEAR_WEBHOOK_SECRET }

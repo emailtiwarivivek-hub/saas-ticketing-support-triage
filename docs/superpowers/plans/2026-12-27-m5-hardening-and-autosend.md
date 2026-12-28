@@ -168,11 +168,14 @@ All earlier constraints apply. Also:
 - `npm run drill` rehearses the restore and the failure drills of Task 6 on one computer and in CI. Both must be repeated on the host, with its own backups.
 - The restore needed a tool, `src/db/after-restore.ts`: waiting automatic replies and approved changes could have run twice, and erased people would have come back.
 - The drill found that replies were not tried again when Postmark could not be reached at all. Fixed.
+- Host: Render, in Frankfurt until the first customer's region is known. About $36 a month to start, compared with about $51 on Fly.io, whose managed Postgres documents only three fixed database roles. Prices of 28 December 2026.
+- `render.yaml` describes everything, and `npm run rehearse` runs the real image with it, on a new database without a superuser. It found that the database changes needed settings they do not have on a host. Fixed.
+- Sign-in limits counted all visitors behind several proxies as one. `CLIENT_IP_HEADER` now names the header to trust.
 - The app and worker refuse the example secrets outside localhost, because the repository is public.
 
 **Files:** `Dockerfile`, `src/app/api/health/route.ts`, `src/worker/heartbeat.ts`, `.github/workflows/ci.yml`, `docs/runbook.md`
 
-- [ ] **Choose a host.** Requirements: containers for app and worker, managed Postgres with point-in-time restore, a region that suits the partner, support for non-superuser roles and forced RLS. Compare two options on cost and region, then ask the owner before creating accounts.
+- [x] **Choose a host.** Requirements: containers for app and worker, managed Postgres with point-in-time restore, a region that suits the partner, support for non-superuser roles and forced RLS. Compare two options on cost and region, then ask the owner before creating accounts.
 - [ ] Separate staging and production, each with its own keys and email domain. Secrets stay in the host's secret store.
 - [x] CI runs unit, database, browser and type checks on every change. Evaluations run when `src/agent/` or `src/packs/` changes.
 - [x] Database changes are backward compatible with the running version, so a rollback is safe.
