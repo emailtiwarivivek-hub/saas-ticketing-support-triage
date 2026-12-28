@@ -11,7 +11,7 @@ export default async function Fixes() {
     <main className="mx-auto max-w-3xl space-y-6 p-6">
       <AutoRefresh />
       <h1 className="text-2xl font-semibold">Fixes ready to announce</h1>
-      {!fixes.length && <p>Nothing to announce. When a linked issue is completed in Linear, its customers appear here.</p>}
+      {!fixes.length && <p>Nothing to announce. When a linked issue is completed, its customers appear here.</p>}
       {fixes.map((f) => <FixCard key={f.id} fix={f} />)}
     </main>
   );

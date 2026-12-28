@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { hasTwoFactor, requireMember } from "../../../../auth/session";
-import { AGENT_VERSION } from "../../../../agent/version";
+import { agentVersion } from "../../../../agent/version";
 import { eligibility, getModes, listReviews } from "../../../../core/autonomy";
 import { getSpend, MAX_LIMIT_USD } from "../../../../core/budget";
+import { getPack } from "../../../../core/pack";
 import { withTenant } from "../../../../db/tenant";
-import { defaultPack } from "../../../../packs/registry";
-import { setLimitAction, setModeAction, stopAllAction } from "./actions";
+import { PACKS } from "../../../../packs/registry";
+import { setLimitAction, setModeAction, setPackAction, stopAllAction } from "./actions";
 
 const NOW = {
   shadow: "Only compare: admins see drafts, on the comparison page", approve: "Your team sees drafts, and a person sends them",
@@ -15,11 +16,11 @@ const NOW = {
 export default async function Autonomy() {
   const me = await requireMember();
   const canManage = me.role !== "member", twoFactor = await hasTwoFactor();
-  const { types, spend } = await withTenant(me.orgId, async (tx) => {
-    const modes = await getModes(tx, me.orgId), types = [];
-    for (const t of defaultPack.ticketTypes)
-      types.push({ ...t, mode: modes.get(t.key) ?? "shadow" as const, earned: eligibility(await listReviews(tx, me.orgId, t.key, AGENT_VERSION)) });
-    return { types, spend: await getSpend(tx, me.orgId) };
+  const { pack, types, spend } = await withTenant(me.orgId, async (tx) => {
+    const pack = await getPack(tx, me.orgId), modes = await getModes(tx, me.orgId), types = [];
+    for (const t of pack.ticketTypes)
+      types.push({ ...t, mode: modes.get(t.key) ?? "shadow" as const, earned: eligibility(await listReviews(tx, me.orgId, t.key, agentVersion(pack))) });
+    return { pack, types, spend: await getSpend(tx, me.orgId) };
   });
   const button = (type: { key: string; label: string }, mode: string, label: string) => canManage && (
     <form action={setModeAction}>
@@ -31,6 +32,18 @@ export default async function Autonomy() {
   return (
     <main className="mx-auto max-w-2xl space-y-6 p-6">
       <h1 className="text-2xl font-semibold">What the AI may do</h1>
+      {canManage && (
+        <form action={setPackAction} className="flex items-end gap-3">
+          <label className="block grow">
+            Your support team works for
+            <select key={pack.id} name="pack" className="field" defaultValue={pack.id}>
+              {PACKS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+            </select>
+          </label>
+          <button className="button">Save</button>
+        </form>
+      )}
+      <p className="text-sm">This decides the ticket types, the rules for passing tickets to a person, and what the AI can look up. Earlier tickets keep their type.</p>
       <p>Start with “Only compare”, and turn on drafts for a ticket type once <Link className="link" href="/results/drafts">the comparison</Link> looks good. Some types can later be answered without a person, after enough drafts were good.</p>
       {types.some((t) => t.mode === "auto") && (
         <form action={stopAllAction} className="flex flex-wrap items-center gap-3">

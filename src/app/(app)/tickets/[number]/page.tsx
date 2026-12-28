@@ -1,9 +1,10 @@
 import { notFound } from "next/navigation";
 import { listMembers } from "../../../../auth/orgs";
 import { requireMember } from "../../../../auth/session";
+import { getPack } from "../../../../core/pack";
 import { getTicket, type TicketDetail } from "../../../../core/queries";
 import { withTenant } from "../../../../db/tenant";
-import { defaultPack } from "../../../../packs/registry";
+import { typeLabel } from "../../../../packs/registry";
 import { REASON_LABELS } from "../../../../packs/types";
 import { AutoRefresh, LocalTime } from "../../live";
 import { Brief } from "./draft-panel";
@@ -22,7 +23,7 @@ export default async function Ticket({ params }: PageProps<"/tickets/[number]">)
   const me = await requireMember();
   const { number } = await params;
   if (!/^\d{1,9}$/.test(number)) notFound();
-  const ticket = await withTenant(me.orgId, (tx) => getTicket(tx, me.orgId, Number(number)));
+  const [ticket, pack] = await withTenant(me.orgId, async (tx) => [await getTicket(tx, me.orgId, Number(number)), await getPack(tx, me.orgId)] as const);
   if (!ticket) notFound();
   const members = await listMembers(me.orgId);
   const author = (m: TicketDetail["messages"][number]) => {
@@ -32,6 +33,9 @@ export default async function Ticket({ params }: PageProps<"/tickets/[number]">)
     if (m.authorUserId === me.userId) return "You";
     return members.find((x) => x.userId === m.authorUserId)?.name ?? "Former member";
   };
+  const types = pack.ticketTypes.map(({ key, label }) => ({ key, label }));
+  // Sorted before the organisation changed what kind of team it is.
+  if (ticket.type && !types.some((t) => t.key === ticket.type)) types.push({ key: ticket.type, label: typeLabel(ticket.type) });
   const latest = ticket.messages.findLast((m) => m.kind !== "note")!;
 
   return (
@@ -41,7 +45,7 @@ export default async function Ticket({ params }: PageProps<"/tickets/[number]">)
         <h1 className="text-2xl font-semibold wrap-anywhere">#{ticket.number} {ticket.subject}</h1>
         <p>{ticket.contact.name}, {ticket.contact.email}</p>
         <TicketControls ticketId={ticket.id} status={ticket.status} priority={ticket.priority}
-          type={ticket.type} types={defaultPack.ticketTypes.map(({ key, label }) => ({ key, label }))}
+          type={ticket.type} types={types}
           assigneeId={ticket.assigneeId} members={members.map(({ userId, name }) => ({ userId, name }))} />
         {ticket.resolution && <p>{RESOLUTION[ticket.resolution]}</p>}
         {ticket.issues.map((i) => (

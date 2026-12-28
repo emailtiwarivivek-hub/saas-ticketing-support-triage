@@ -5,8 +5,9 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireMember, requireRole } from "../../../../auth/session";
+import { connectorFor } from "../../../../connectors/connect";
 import { chooseTeam, disconnect } from "../../../../connectors/connections";
-import { authorizeUrl, linearIsConfigured } from "../../../../connectors/linear/oauth";
+import { serviceFor } from "../../../../connectors/services";
 import { addLookup } from "../../../../db/org-lookup";
 import { withTenant } from "../../../../db/tenant";
 
@@ -18,12 +19,15 @@ async function requireAdmin() {
   return me;
 }
 
-export async function connectLinearAction() {
+export async function connectAction(_: { error?: string }, form: FormData): Promise<{ error?: string }> {
   const me = await requireAdmin();
-  if (!linearIsConfigured()) throw new Error("Linear is not set up on this server");
+  const connector = connectorFor(String(form.get("provider")));
+  if (!connector?.configured()) throw new Error("This service is not set up on this server");
+  const account = connector.account ? connector.account.read(String(form.get("account") ?? "")) : "";
+  if (account === null) return { error: `Enter your ${serviceFor(connector.provider).label} address, like ${connector.account!.example}.` };
   const state = randomBytes(32).toString("hex");
-  await withTenant(me.orgId, (tx) => addLookup(tx, me.orgId, "oauth_state", state, me.userId, new Date(Date.now() + TEN_MINUTES)));
-  redirect(authorizeUrl(state));
+  await withTenant(me.orgId, (tx) => addLookup(tx, me.orgId, "oauth_state", state, [me.userId, connector.provider, account].join(" "), new Date(Date.now() + TEN_MINUTES)));
+  redirect(connector.authorizeUrl(state, account));
 }
 
 export async function chooseTeamAction(form: FormData) {

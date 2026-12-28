@@ -1,5 +1,8 @@
 import { b2bSaas } from "./b2b-saas";
 import type { Pack } from "./types";
 
-// shortcut: every organisation uses this pack, store a choice per organisation when a second pack exists.
-export const defaultPack: Pack = b2bSaas;
+export const DEFAULT_PACK = b2bSaas;
+export const PACKS: Pack[] = [b2bSaas];
+export const findPack = (id: string | undefined): Pack => PACKS.find((p) => p.id === id) ?? DEFAULT_PACK;
+/** A ticket keeps its type when the organisation changes to another pack. */
+export const typeLabel = (key: string): string => PACKS.flatMap((p) => p.ticketTypes).find((t) => t.key === key)?.label ?? key;

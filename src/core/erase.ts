@@ -1,6 +1,6 @@
 import { and, arrayOverlaps, count, eq, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { getOrg } from "../auth/orgs";
-import { disconnect, getConnection } from "../connectors/connections";
+import { disconnect, listConnections } from "../connectors/connections";
 import { hash } from "../connectors/form/submit";
 import { member, organization, user } from "../db/auth-schema";
 import { systemDb } from "../db/client";
@@ -19,15 +19,15 @@ export const ERASE_RULES: Record<string, string> = {
   drafts: "text removed", handoff_briefs: "deleted, and quotes from the customer's tickets removed elsewhere", triage_results: "summary removed",
   action_proposals: "text removed", inbound_emails: "deleted if it names the address", form_submissions: "deleted",
   resolutions: "kept: states and times only", issue_links: "kept: IDs only", agent_runs: "kept: token counts only", audit_events: "kept: IDs only",
-  issues: "kept: listed for removal in Linear", accounts: "kept: companies, not people",
+  issues: "kept: listed for removal in the issue tracker", accounts: "kept: companies, not people",
   webhook_events: "kept: IDs only", ticket_counters: "no customer data", knowledge_docs: "no customer data", knowledge_chunks: "no customer data",
-  connections: "no customer data", autonomy_settings: "no customer data", data_settings: "no customer data",
+  connections: "no customer data", autonomy_settings: "no customer data", data_settings: "no customer data", pack_settings: "no customer data",
   budgets: "no customer data", draft_reviews: "kept: IDs only", spend_reservations: "kept: IDs and amounts only, for minutes",
 };
 
 export type EraseReport = {
   tickets: number;
-  /** Written by the agent from the customer's words, and stored in Linear too. */
+  /** Written by the agent from the customer's words, and stored in the issue tracker too. */
   issues: { key: string; url: string }[];
   /** Other tickets whose text names the address, for example in a forwarded email. A person must decide about these. */
   mentionedIn: number[];
@@ -113,8 +113,7 @@ export async function eraseOrg(orgId: string, typedName: string, userId: string)
   const org = await getOrg(orgId);
   if (!org) throw new NotFoundError("Organisation");
   if (typedName.trim() !== org.name.trim()) throw new ConflictError();
-  const linear = await getConnection(orgId, "linear");
-  if (linear) await disconnect(orgId, userId, linear.id);
+  for (const c of await listConnections(orgId)) await disconnect(orgId, userId, c.id);
   await withTenant(orgId, async (tx) => {
     await tx.execute(sql`select control.erase_org()`);
     await addLookup(tx, orgId, "retired_slug", org.slug, "");

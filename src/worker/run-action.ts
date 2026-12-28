@@ -1,6 +1,7 @@
 import { ConnectionLostError, ServiceRejectedError } from "../connectors/errors";
 import { lockProposal, setProposalStatus } from "../core/actions";
 import { NotFoundError } from "../core/errors";
+import { getPack } from "../core/pack";
 import { withTenant } from "../db/tenant";
 import { findAction } from "../packs/actions";
 import type { Jobs } from "./queue";
@@ -11,7 +12,8 @@ export async function runAction({ orgId, proposalId }: Jobs["run-action"], lastA
     const p = await lockProposal(tx, orgId, proposalId).catch((e) => { if (e instanceof NotFoundError) return null; throw e; });
     if (!p || (p.status !== "approved" && p.status !== "running")) return null;
     const action = findAction(p.action), ctx = { orgId, ticketId: p.ticketId };
-    if (!action) { await setProposalStatus(tx, p, "failed", { problem: "This action is no longer available." }); return null; }
+    // An interrupted attempt is still finished, even if the pack was changed meanwhile.
+    if (!action || (p.status === "approved" && !(await getPack(tx, orgId)).actions.includes(p.action))) { await setProposalStatus(tx, p, "failed", { problem: "This action is no longer available." }); return null; }
     const params = action.params.parse(p.params), interrupted = p.status === "running";
     // An interrupted attempt may have worked already, so the rules cannot undo it now.
     const policy = interrupted ? { allowed: true as const } : await action.policy({ tx, ...ctx }, params);
@@ -34,8 +36,8 @@ export async function runAction({ orgId, proposalId }: Jobs["run-action"], lastA
     checking = false;
     result = existing ?? await action.execute(ctx, params, p.idempotencyKey);
   } catch (e) {
-    if (!checking && e instanceof ConnectionLostError) return finish("failed", { problem: "Linear needs to be connected again." });
-    if (!checking && e instanceof ServiceRejectedError) return finish("failed", { problem: "Linear did not accept this." });
+    if (!checking && e instanceof ConnectionLostError) return finish("failed", { problem: "The connected service needs to be connected again." });
+    if (!checking && e instanceof ServiceRejectedError) return finish("failed", { problem: "The connected service did not accept this." });
     // The request may have arrived even though no answer came back.
     if (lastAttempt || e instanceof ConnectionLostError) await finish("unknown", null);
     throw e;

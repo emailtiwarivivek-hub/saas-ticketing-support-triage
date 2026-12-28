@@ -1,5 +1,5 @@
-import { z } from "zod";
 import { env } from "../../env";
+import { readTokens, type Credentials } from "../credentials";
 import { ServiceUnavailableError } from "../errors";
 
 // https://linear.app/developers/oauth-2-0-authentication, checked 2026-12-28
@@ -8,10 +8,6 @@ import { ServiceUnavailableError } from "../errors";
 const SCOPES = "read,issues:create";
 export const linearIsConfigured = () => Boolean(env.LINEAR_CLIENT_ID);
 const redirectUri = () => new URL("/api/oauth/linear/callback", env.APP_URL).href;
-
-/** `needsRefreshAt` is a little before the token really ends. */
-export const credentialsSchema = z.object({ accessToken: z.string(), refreshToken: z.string(), needsRefreshAt: z.number() });
-export type Credentials = z.infer<typeof credentialsSchema>;
 
 export function authorizeUrl(state: string): string {
   const url = new URL("https://linear.app/oauth/authorize");
@@ -31,8 +27,7 @@ async function requestTokens(params: Record<string, string>): Promise<Credential
   }).catch(() => { throw new ServiceUnavailableError("network"); });
   if (response.status === 400) return null;
   if (!response.ok) throw new ServiceUnavailableError(String(response.status));
-  const t = z.object({ access_token: z.string(), refresh_token: z.string(), expires_in: z.number() }).parse(await response.json());
-  return { accessToken: t.access_token, refreshToken: t.refresh_token, needsRefreshAt: Date.now() + (t.expires_in - 300) * 1000 };
+  return readTokens(await response.json());
 }
 
 export const exchangeCode = (code: string) => requestTokens({ grant_type: "authorization_code", code, redirect_uri: redirectUri() });

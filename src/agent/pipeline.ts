@@ -6,18 +6,18 @@ import { planAutoSend } from "../core/auto-send";
 import { candidateIssues, hasIssueOrProposal } from "../core/issues";
 import { matchIssue } from "./match-issue";
 import { escalationReasons } from "../core/escalation";
+import { getPack } from "../core/pack";
 import { applyTriage, lockTicket } from "../core/tickets";
 import { drafts, handoffBriefs, tickets, triageResults } from "../db/schema";
 import { withTenant, type Tx } from "../db/tenant";
-import { defaultPack } from "../packs/registry";
-import type { EscalationReason, Triage } from "../packs/types";
+import type { EscalationReason, Pack, Triage } from "../packs/types";
 import { checkDraft } from "./check";
 import { GeminiModelClient, ModelOutputError, ModelUnavailableError, type ModelClient } from "./client";
 import { loadTicket, type TicketContext } from "./context";
 import { writeBrief } from "./handoff";
 import { investigate, type Investigation } from "./investigate";
 import { triage } from "./triage";
-import { AGENT_VERSION } from "./version";
+import { agentVersion } from "./version";
 
 type Job = { orgId: string; ticketId: string; messageId: string };
 /** Someone wrote, or the ticket was solved, while the agent was working. */
@@ -28,7 +28,7 @@ const gemini = new GeminiModelClient();
 /** Handles one customer message: sorts it, then saves a checked draft or a brief for a teammate. Whether a draft may go out by itself is decided in core/gate.ts. */
 export async function runAgent(job: Job, model: ModelClient = gemini): Promise<void> {
   const { orgId, ticketId } = job;
-  const ticket = await withTenant(orgId, (tx) => current(tx, job));
+  const { ticket, pack } = await withTenant(orgId, async (tx) => ({ ticket: await current(tx, job), pack: await getPack(tx, orgId) }));
   if (!ticket || await withTenant(orgId, (tx) => isDone(tx, job))) return;
   const client: ModelClient = {
     async create(step, request, ctx) {
@@ -37,11 +37,11 @@ export async function runAgent(job: Job, model: ModelClient = gemini): Promise<v
     },
   };
   try {
-    const { reasons, type } = await sort(client, job, ticket);
+    const { reasons, type } = await sort(client, pack, job, ticket);
     let found: Investigation | null = null;
     if (!reasons.length) {
-      found = await orNull(investigate(client, defaultPack, ticket, type === "bug" ? await relateToIssue(client, job, ticket) : undefined));
-      if (found?.body && await draft(client, job, ticket, found, found.body)) return;
+      found = await orNull(investigate(client, pack, ticket, type === "bug" ? await relateToIssue(client, job, ticket) : undefined));
+      if (found?.body && await draft(client, pack, job, ticket, found, found.body)) return;
     }
     const brief = await orNull(writeBrief(client, ticket, reasons, found?.sources ?? []));
     await save(job, async (tx) => {
@@ -55,7 +55,7 @@ export async function runAgent(job: Job, model: ModelClient = gemini): Promise<v
   }
 }
 
-async function sort(client: ModelClient, job: Job, ticket: TicketContext): Promise<{ reasons: EscalationReason[]; type?: string }> {
+async function sort(client: ModelClient, pack: Pack, job: Job, ticket: TicketContext): Promise<{ reasons: EscalationReason[]; type?: string }> {
   const { orgId, ticketId, messageId } = job;
   const [done] = await withTenant(orgId, (tx) => tx.select().from(triageResults)
     .where(and(eq(triageResults.orgId, orgId), eq(triageResults.messageId, messageId))));
@@ -63,7 +63,7 @@ async function sort(client: ModelClient, job: Job, ticket: TicketContext): Promi
 
   const text = [ticket.subject, ...ticket.messages.filter((m) => m.kind === "inbound" && !m.isAutomated).map((m) => m.text)].join("\n");
   const decide = async (result: Triage | null, extra: EscalationReason[] = []) => {
-    const reasons = [...new Set([...escalationReasons({ text, triage: result, tier: ticket.tier, pack: defaultPack }), ...extra])];
+    const reasons = [...new Set([...escalationReasons({ text, triage: result, tier: ticket.tier, pack }), ...extra])];
     await save(job, async (tx) => {
       await applyTriage(tx, orgId, ticketId, { type: result?.type, priority: result?.priority, escalated: reasons.length > 0 }, new Date());
       await tx.insert(triageResults).values({ ...job, result, escalationReasons: reasons }).onConflictDoUpdate({
@@ -74,7 +74,7 @@ async function sort(client: ModelClient, job: Job, ticket: TicketContext): Promi
     return { reasons, type: result?.type };
   };
   try {
-    return await decide(await triage(client, defaultPack, ticket));
+    return await decide(await triage(client, pack, ticket));
   } catch (e) {
     if (e instanceof ModelOutputError) return decide(null, ["low_confidence"]);
     if (e instanceof ModelUnavailableError) await decide(null);
@@ -105,7 +105,7 @@ async function relateToIssue(client: ModelClient, job: Job, ticket: TicketContex
 }
 
 /** Saves the checked draft. Returns false when it could not be checked. */
-async function draft(client: ModelClient, job: Job, ticket: TicketContext, found: Investigation, body: string): Promise<boolean> {
+async function draft(client: ModelClient, pack: Pack, job: Job, ticket: TicketContext, found: Investigation, body: string): Promise<boolean> {
   // Old replies can be out of date, so they do not count as proof.
   const checks = await orNull(checkDraft(client, ticket, body, found.sources.filter((s) => s.kind !== "similar")));
   if (!checks) return false;
@@ -114,7 +114,7 @@ async function draft(client: ModelClient, job: Job, ticket: TicketContext, found
   await save(job, async (tx) => {
     const { type } = await lockTicket(tx, job.orgId, job.ticketId);
     const [saved] = await tx.insert(drafts).values({
-      ...job, body, citations, checks, status: checks.pass ? "ready" : "blocked", ticketType: type, agentVersion: AGENT_VERSION,
+      ...job, body, citations, checks, status: checks.pass ? "ready" : "blocked", ticketType: type, agentVersion: agentVersion(pack),
     }).onConflictDoNothing().returning({ id: drafts.id });
     if (saved) await planAutoSend(tx, job.orgId, saved.id, new Date());
   });

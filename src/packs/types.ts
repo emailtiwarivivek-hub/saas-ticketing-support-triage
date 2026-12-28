@@ -1,20 +1,29 @@
 import type { Priority } from "../core/types";
 
 export const ESCALATION_REASONS = [
-  "security", "legal", "outage", "human_requested", "vip", "threat_of_harm", "low_confidence",
+  "security", "legal", "outage", "human_requested", "vip", "threat_of_harm", "low_confidence", "unverified", "payment_dispute", "product_safety",
 ] as const;
 export type EscalationReason = (typeof ESCALATION_REASONS)[number];
 export const REASON_LABELS: Record<EscalationReason, string> = {
   security: "security", legal: "legal", outage: "possible outage", human_requested: "asked for a person", vip: "VIP customer",
   threat_of_harm: "someone may be in danger", low_confidence: "the request was unclear",
+  unverified: "we do not know who wrote this", payment_dispute: "payment dispute", product_safety: "a product may be unsafe",
 };
-export type TicketType = { key: string; label: string; description: string; canAutoSend: boolean };
+/** `escalate`: a person always handles this type, for that reason. */
+export type TicketType = { key: string; label: string; description: string; canAutoSend: boolean; escalate?: EscalationReason };
 
 /** What differs between kinds of support team. */
 export interface Pack {
   id: "b2b-saas" | "internal-it" | "ecommerce";
+  label: string;
+  /** Completes "You sort support tickets for". */
+  audience: string;
   ticketTypes: TicketType[];
   escalationPatterns: { reason: EscalationReason; pattern: RegExp }[];
+  /** What the model may escalate for, and when. */
+  escalations: Partial<Record<EscalationReason, string>>;
+  /** Extra rules for drafts. */
+  draftRules: string[];
   /** Ticket type -> facts needed to solve it. */
   requiredFields: Record<string, string[]>;
   /** Read-only tools the agent may use. */

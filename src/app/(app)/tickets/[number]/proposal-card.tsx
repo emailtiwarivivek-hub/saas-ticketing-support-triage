@@ -19,7 +19,7 @@ export function ProposalCard({ proposal: p }: { proposal: TicketDetail["proposal
       {p.reason && <p className="text-sm">Reason given: {p.reason}</p>}
       {(p.status === "approved" || p.status === "running") && <p role="status">Approved. Working on it.</p>}
       {p.status === "failed" && <p className="error">This did not work. {p.problem}</p>}
-      {p.status === "unknown" && <p className="error">Linear did not answer, so we do not know if this worked. Checking again will not do it twice.</p>}
+      {p.status === "unknown" && <p className="error">The connected service did not answer, so we do not know if this worked. Checking again will not do it twice.</p>}
       {failed && (
         <div className="flex flex-wrap gap-2">
           <button className="button" disabled={busy} onClick={() => run(() => retryProposalAction({ proposalId: p.id }))}>{p.status === "failed" ? "Try again" : "Check again"}</button>

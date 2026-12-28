@@ -3,7 +3,7 @@ import type { ExternalIssue } from "../connectors/issue-tracker";
 import type { Pack } from "../packs/types";
 import { ModelOutputError, userSays, type ModelClient } from "./client";
 import { conversation, type TicketContext } from "./context";
-import { INVESTIGATE_PROMPT, MAX_TOOL_CALLS } from "./prompts/investigate";
+import { investigatePrompt, MAX_TOOL_CALLS } from "./prompts/investigate";
 import { runTool, toolDefinitions, type Source, type ToolScope } from "./tools";
 
 /** `start` and `end` are positions in the draft's body. */
@@ -22,7 +22,7 @@ export async function investigate(
 
   for (;;) {
     const { content, text, calls } = await client.create(
-      "investigate", { system: INVESTIGATE_PROMPT, contents, tools, maxTokens: 16_000 }, scope);
+      "investigate", { system: investigatePrompt(pack), contents, tools, maxTokens: 16_000 }, scope);
     if (!calls.length) return { ...readDraft(text, [...sources.values()]), toolCalls, sources: [...sources.values()] };
 
     if (toolCalls + calls.length > MAX_TOOL_CALLS)

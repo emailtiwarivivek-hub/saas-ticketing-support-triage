@@ -7,6 +7,7 @@ import { findAction } from "../packs/actions";
 import { enqueue } from "../worker/queue";
 import { audit, type Actor } from "./audit";
 import { ConflictError, NotFoundError } from "./errors";
+import { getPack } from "./pack";
 import { lockTicket } from "./tickets";
 
 type Proposal = typeof actionProposals.$inferSelect;
@@ -27,7 +28,7 @@ export async function propose(
   actor: Actor = { type: "system", id: "agent" },
 ): Promise<string> {
   const action = findAction(name);
-  if (!action) throw new PolicyError("This action is not available.");
+  if (!action || !(await getPack(tx, orgId)).actions.includes(name)) throw new PolicyError("This action is not available.");
   await lockTicket(tx, orgId, ticketId);
   const params = action.params.parse(input), paramsHash = hashOf(params);
   const policy = await action.policy({ tx, orgId, ticketId }, params);

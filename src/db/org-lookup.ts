@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import { and, asc, eq, gt, isNull, or, sql } from "drizzle-orm";
 import { systemDb } from "./client";
-import { orgLookup } from "./schema";
+import { orgLookup, type Provider } from "./schema";
 import type { Tx } from "./tenant";
 
-export type LookupKind = "linear" | "oauth_state" | "resolution_link" | "retired_slug";
+export type LookupKind = Provider | "oauth_state" | "resolution_link" | "retired_slug";
 
 const hash = (key: string) => createHash("sha256").update(key).digest("hex");
 

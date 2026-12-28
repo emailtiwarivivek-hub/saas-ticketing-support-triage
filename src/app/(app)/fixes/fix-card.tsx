@@ -21,7 +21,7 @@ export function FixCard({ fix }: { fix: Awaited<ReturnType<typeof listFixes>>[nu
       {fix.completedAt && <p className="text-sm">Completed <LocalTime iso={new Date(fix.completedAt).toISOString()} /></p>}
       {!reviewing ? (
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); setReviewing(true); }}>
-          <p>Completed in Linear does not always mean released. Continue only when customers can use the fix.</p>
+          <p>A completed issue does not always mean that the fix is released. Continue only when customers can use the fix.</p>
           <label className="block">What changed, in words for customers
             <textarea className="field" rows={3} required maxLength={5000} value={note} onChange={(e) => setNote(e.target.value)} />
           </label>

@@ -169,6 +169,20 @@
       "when": 1798456087921,
       "tag": "0023_total_spend_access_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798472776141,
+      "tag": "0024_pack_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798472780334,
+      "tag": "0025_pack_settings_access_rules",
+      "breakpoints": true
     }
   ]
 }

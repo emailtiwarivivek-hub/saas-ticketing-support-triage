@@ -1,7 +1,6 @@
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { accounts, contacts, drafts, flags, messages, tickets, triageResults } from "../db/schema";
 import { withTenant, type Tx } from "../db/tenant";
-import { defaultPack } from "../packs/registry";
 import type { Triage } from "../packs/types";
 import { enqueue, type Jobs } from "../worker/queue";
 import { openProposals } from "./actions";
@@ -10,6 +9,7 @@ import { fallBackIfNeeded, lockMode } from "./autonomy";
 import { getSpend } from "./budget";
 import { ConflictError } from "./errors";
 import { gate } from "./gate";
+import { getPack } from "./pack";
 import { lockTicket, replyToTicket } from "./tickets";
 
 /** Time for a teammate to stop it. */
@@ -78,7 +78,7 @@ async function mayGo(tx: Tx, draft: Draft): Promise<boolean> {
     eq(messages.kind, "reply"), eq(messages.isAutomated, false), sql`${messages.authorUserId} is null`));
   const spend = await getSpend(tx, orgId);
   const reasons = gate({
-    mode: "auto", canAutoSend: defaultPack.ticketTypes.some((t) => t.key === ticketType && t.canAutoSend), typeUnchanged: ticket.type === ticketType,
+    mode: "auto", canAutoSend: (await getPack(tx, orgId)).ticketTypes.some((t) => t.key === ticketType && t.canAutoSend), typeUnchanged: ticket.type === ticketType,
     triage: (sorted?.result ?? null) as Triage | null, escalationReasons: sorted?.escalationReasons ?? [],
     checksPass: (draft.checks as { pass?: boolean }).pass === true, citations: (draft.citations as unknown[]).length,
     openProposals: (await openProposals(tx, orgId, ticketId)).length, tier: ticket.tier ?? "standard", status: ticket.status,

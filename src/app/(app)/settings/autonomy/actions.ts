@@ -3,23 +3,27 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { hasTwoFactor, requireMember, requireRole } from "../../../../auth/session";
-import { AGENT_VERSION } from "../../../../agent/version";
-import { allowAuto, getMode, setMode } from "../../../../core/autonomy";
+import { agentVersion } from "../../../../agent/version";
+import { allowAuto, getModes, setMode } from "../../../../core/autonomy";
 import { MAX_LIMIT_USD, setLimit } from "../../../../core/budget";
+import { getPack, setPack } from "../../../../core/pack";
 import { withTenant } from "../../../../db/tenant";
-import { defaultPack } from "../../../../packs/registry";
+import { PACKS } from "../../../../packs/registry";
 
-const schema = z.object({ ticketType: z.enum(defaultPack.ticketTypes.map((t) => t.key)), mode: z.enum(["shadow", "approve", "auto"]) });
+const schema = z.object({ ticketType: z.string(), mode: z.enum(["shadow", "approve", "auto"]) });
 
 export async function setModeAction(form: FormData): Promise<void> {
   const me = await requireMember();
   requireRole(me, ["owner", "admin"]);
   const { ticketType, mode } = schema.parse(Object.fromEntries(form));
-  if (mode === "auto" && !defaultPack.ticketTypes.find((t) => t.key === ticketType)!.canAutoSend) throw new Error("This type always needs a person");
   // A stolen password alone must not be able to write to customers.
   if (mode === "auto" && !await hasTwoFactor()) throw new Error("Turn on two-step sign-in first");
-  await withTenant(me.orgId, (tx) => mode === "auto" ? allowAuto(tx, me.orgId, me.userId, ticketType, AGENT_VERSION)
-    : setMode(tx, me.orgId, me.userId, ticketType, mode));
+  await withTenant(me.orgId, async (tx) => {
+    const pack = await getPack(tx, me.orgId), type = pack.ticketTypes.find((t) => t.key === ticketType);
+    if (!type) throw new Error("There is no such type");
+    if (mode === "auto" && !type.canAutoSend) throw new Error("This type always needs a person");
+    await (mode === "auto" ? allowAuto(tx, me.orgId, me.userId, ticketType, agentVersion(pack)) : setMode(tx, me.orgId, me.userId, ticketType, mode));
+  });
   revalidatePath("/settings/autonomy");
 }
 
@@ -27,9 +31,18 @@ export async function setModeAction(form: FormData): Promise<void> {
 export async function stopAllAction(): Promise<void> {
   const me = await requireMember();
   await withTenant(me.orgId, async (tx) => {
-    for (const { key } of defaultPack.ticketTypes)
-      if (await getMode(tx, me.orgId, key) === "auto") await setMode(tx, me.orgId, me.userId, key, "approve");
+    // Also types of a pack used earlier: tickets keep those.
+    for (const [key, mode] of await getModes(tx, me.orgId))
+      if (mode === "auto") await setMode(tx, me.orgId, me.userId, key, "approve");
   });
+  revalidatePath("/settings/autonomy");
+}
+
+export async function setPackAction(form: FormData): Promise<void> {
+  const me = await requireMember();
+  requireRole(me, ["owner", "admin"]);
+  const pack = z.enum(PACKS.map((p) => p.id)).parse(form.get("pack"));
+  await withTenant(me.orgId, (tx) => setPack(tx, me.orgId, me.userId, pack));
   revalidatePath("/settings/autonomy");
 }
 

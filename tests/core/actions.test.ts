@@ -17,6 +17,7 @@ vi.mock("../../src/packs/actions", () => ({
   findAction: (name: string) => name === "refund" ? { name, params: z.strictObject({ amount: z.number(), to: z.string() }),
     describe: (p: { amount: number; to: string }) => ({ title: `Refund ${p.amount} to ${p.to}` }), ...fake } as unknown as Action : null,
 }));
+vi.mock("../../src/core/pack", () => ({ getPack: async () => ({ actions: ["refund"] }) }));
 
 let ticketId: string;
 beforeEach(async () => {

@@ -1,7 +1,6 @@
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { setModeAction, stopAllAction } from "../../src/app/(app)/settings/autonomy/actions";
 import { reviewDraftAction } from "../../src/app/(app)/results/drafts/actions";
-import { AGENT_VERSION } from "../../src/agent/version";
 import { allowAuto, eligibility, getMode, listReviews, setMode, shouldFallBack, type Review } from "../../src/core/autonomy";
 import { compareDrafts } from "../../src/core/metrics";
 import { discardDraft, replyToTicket } from "../../src/core/tickets";
@@ -11,7 +10,7 @@ import { draftReviews, drafts, type Outcome } from "../../src/db/schema";
 import { withTenant } from "../../src/db/tenant";
 import { alertAutonomy } from "../../src/worker/autonomy-alert";
 import { createOrg, joinOrg, signedInUser } from "../helpers/auth";
-import { earn, readyDraft } from "../helpers/autonomy";
+import { AGENT_VERSION, earn, readyDraft } from "../helpers/autonomy";
 import { queuedJobs, resetDb } from "../helpers/db";
 
 const request = vi.hoisted(() => ({ headers: new Headers() }));
@@ -99,7 +98,7 @@ test("only an admin can switch it on, only when earned, and only for types that 
   request.headers = member.headers;
   await stopAllAction();
   expect(await mode()).toBe("approve");
-  const [draft] = await withTenant(id, (tx) => tx.select().from(drafts).limit(1));
+  const [draft] = await withTenant(id, (tx) => tx.select().from(drafts).orderBy(desc(drafts.createdAt)).limit(1));
   await expect(reviewDraftAction(form({ draftId: draft.id, outcome: "major", critical: "on" }))).rejects.toThrow(/permission/);
   request.headers = owner.headers;
   await reviewDraftAction(form({ draftId: draft.id, outcome: "major", critical: "on" }));

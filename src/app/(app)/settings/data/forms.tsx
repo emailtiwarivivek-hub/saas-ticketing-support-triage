@@ -25,7 +25,7 @@ export function EraseCustomer() {
       {report && (
         <div role="status" className="space-y-2">
           <p>Erased the customer and the text of {report.tickets} {report.tickets === 1 ? "ticket" : "tickets"}.</p>
-          {report.issues.length > 0 && <p>Check these issues in Linear yourself: {report.issues.map((i) => <a key={i.key} className="link mr-2" href={i.url} target="_blank" rel="noreferrer">{i.key}</a>)}</p>}
+          {report.issues.length > 0 && <p>Check these issues in your issue tracker yourself: {report.issues.map((i) => <a key={i.key} className="link mr-2" href={i.url} target="_blank" rel="noreferrer">{i.key}</a>)}</p>}
           {report.mentionedIn.length > 0 && <p>Other tickets still name this address. Decide about these yourself: {report.mentionedIn.map((n) => <Link key={n} className="link mr-2" href={`/tickets/${n}`}>#{n}</Link>)}</p>}
         </div>
       )}
@@ -37,7 +37,7 @@ export function DeleteOrg({ name }: { name: string }) {
   const [state, action, busy] = useActionState(deleteOrgAction, {});
   return (
     <form action={action} className="mt-3 space-y-3">
-      <p>This deletes every ticket, article and setting, disconnects Linear, and deletes the accounts of members who are in no other organisation. Nobody can use your support address again. It cannot be undone.</p>
+      <p>This deletes every ticket, article and setting, disconnects other services, and deletes the accounts of members who are in no other organisation. Nobody can use your support address again. It cannot be undone.</p>
       <label className="block">Type <strong>{name}</strong> to confirm<input className="field" name="name" required autoComplete="off" /></label>
       {state.error && <p role="alert" className="error">{state.error}</p>}
       <button className="button" disabled={busy}>Delete {name} for good</button>

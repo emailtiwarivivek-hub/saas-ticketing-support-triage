@@ -1,12 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { runAgent } from "../../src/agent/pipeline";
-import { AGENT_VERSION } from "../../src/agent/version";
+import { agentVersion } from "../../src/agent/version";
+import { DEFAULT_PACK } from "../../src/packs/registry";
 import { contacts, draftReviews, drafts, messages, ticketCounters, tickets } from "../../src/db/schema";
 import { withTenant } from "../../src/db/tenant";
 import type { Triage } from "../../src/packs/types";
 import { calls, FakeModelClient, json, text, triaged } from "./model";
 import { addArticle, ticketFrom } from "./tickets";
+
+export const AGENT_VERSION = agentVersion(DEFAULT_PACK);
 
 /** Gives a ticket type `count` good reviews of drafts on solved tickets. */
 export async function earn(orgId: string, count: number, ticketType = "how_to") {

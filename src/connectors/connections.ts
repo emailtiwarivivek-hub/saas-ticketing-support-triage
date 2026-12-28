@@ -1,25 +1,28 @@
 import { and, eq, ne } from "drizzle-orm";
 import { audit } from "../core/audit";
 import { NotFoundError } from "../core/errors";
-import { connections, type ConnectionSettings } from "../db/schema";
+import { connections, type ConnectionSettings, type Provider } from "../db/schema";
 import { addLookup, takeLookup } from "../db/org-lookup";
 import { withTenant, type Tx } from "../db/tenant";
 import { enqueue } from "../worker/queue";
 import { decrypt, encrypt } from "./crypto";
+import { credentialsSchema, type Credentials } from "./credentials";
 import { ConnectedElsewhereError, ConnectionLostError } from "./errors";
-import { credentialsSchema, refresh, revoke, type Credentials } from "./linear/oauth";
+import { serviceFor } from "./services";
 
-type Provider = "linear";
 /** What screens may see. Never includes credentials. */
-export type ConnectionView = { id: string; status: "active" | "needs_attention"; settings: ConnectionSettings };
+export type ConnectionView = { id: string; provider: Provider; account: string; status: "active" | "needs_attention"; settings: ConnectionSettings };
 
 const byId = (orgId: string, id: string) => and(eq(connections.orgId, orgId), eq(connections.id, id));
 
-export async function getConnection(orgId: string, provider: Provider): Promise<ConnectionView | null> {
-  const [row] = await withTenant(orgId, (tx) => tx.select({ id: connections.id, status: connections.status, settings: connections.settings })
-    .from(connections).where(and(eq(connections.orgId, orgId), eq(connections.provider, provider), ne(connections.status, "disconnected"))));
-  return row ? row as ConnectionView : null;
-}
+const view = { id: connections.id, provider: connections.provider, account: connections.externalOrgId, status: connections.status, settings: connections.settings };
+
+/** Everything connected now. */
+export const listConnections = (orgId: string): Promise<ConnectionView[]> => withTenant(orgId, (tx) => tx.select(view)
+  .from(connections).where(and(eq(connections.orgId, orgId), ne(connections.status, "disconnected"))).orderBy(connections.createdAt)) as Promise<ConnectionView[]>;
+
+export const getConnection = async (orgId: string, provider: Provider): Promise<ConnectionView | null> =>
+  (await listConnections(orgId)).find((c) => c.provider === provider) ?? null;
 
 export async function activeConnection(orgId: string, provider: Provider): Promise<ConnectionView | null> {
   const connection = await getConnection(orgId, provider);
@@ -29,23 +32,24 @@ export async function activeConnection(orgId: string, provider: Provider): Promi
 /** Adds the connection, or renews it. An organisation has one workspace per service, and a workspace one organisation. */
 export async function saveConnection(orgId: string, userId: string, input: {
   provider: Provider; externalOrgId: string; credentials: Credentials; settings: ConnectionSettings;
-}): Promise<void> {
+}): Promise<string> {
   const { provider, externalOrgId, settings } = input;
   const { value: credentialsEncrypted, keyVersion } = encrypt(orgId, JSON.stringify(input.credentials));
-  await withTenant(orgId, async (tx) => {
+  return withTenant(orgId, async (tx) => {
     for (const old of await tx.select().from(connections).where(and(eq(connections.orgId, orgId), eq(connections.provider, provider),
       ne(connections.externalOrgId, externalOrgId), ne(connections.status, "disconnected"))).for("update"))
       await forget(tx, old);
     const [before] = await tx.select({ settings: connections.settings }).from(connections)
       .where(and(eq(connections.orgId, orgId), eq(connections.provider, provider), eq(connections.externalOrgId, externalOrgId)));
     const chosen = settings.teams.find((t) => t.id === before?.settings.teamId)?.id;
-    const values = { credentialsEncrypted, keyVersion, status: "active" as const, settings: { ...settings, teamId: chosen ?? settings.teamId } };
+    const values = { credentialsEncrypted, keyVersion, status: "active" as const, settings: { ...before?.settings, ...settings, teamId: chosen ?? settings.teamId } };
     const [{ id }] = await tx.insert(connections).values({ orgId, provider, externalOrgId, ...values })
       .onConflictDoUpdate({ target: [connections.orgId, connections.provider, connections.externalOrgId], set: values })
       .returning({ id: connections.id });
     await takeLookup(tx, provider, externalOrgId);
     await addLookup(tx, orgId, provider, externalOrgId, id);
     await audit(tx, orgId, null, { type: "user", id: userId }, "connection.added", { provider, connectionId: id });
+    return id;
   }).catch((e) => {
     if (e?.cause?.code === "23505" && e.cause.table === "org_lookup") throw new ConnectedElsewhereError();
     throw e;
@@ -62,6 +66,8 @@ export async function chooseTeam(orgId: string, userId: string, connectionId: st
 }
 
 export async function disconnect(orgId: string, userId: string, connectionId: string): Promise<void> {
+  // Renewed if it is too old, because the service must still accept it below.
+  const token = await accessToken(orgId, connectionId).catch(() => null);
   const row = await withTenant(orgId, async (tx) => {
     const [row] = await tx.select().from(connections).where(byId(orgId, connectionId)).for("update");
     if (!row || row.status === "disconnected") return null;
@@ -69,7 +75,7 @@ export async function disconnect(orgId: string, userId: string, connectionId: st
     await audit(tx, orgId, null, { type: "user", id: userId }, "connection.removed", { connectionId });
     return row;
   });
-  if (row) await revoke(read(row).accessToken);
+  if (row && token) await serviceFor(row.provider).revoke(token, row.externalOrgId, row.settings);
 }
 
 async function forget(tx: Tx, row: typeof connections.$inferSelect): Promise<void> {
@@ -90,14 +96,20 @@ export async function accessToken(orgId: string, connectionId: string, rejected?
     if (row?.status !== "active") return null;
     const current = read(row);
     if (current.accessToken !== rejected && current.needsRefreshAt > Date.now()) return current.accessToken;
-    const renewed = await refresh(current.refreshToken);
+    const renewed = await serviceFor(row.provider).refresh(current.refreshToken, row.externalOrgId);
     if (!renewed) { await needsAttention(tx, orgId, connectionId); return null; }
-    const { value: credentialsEncrypted, keyVersion } = encrypt(orgId, JSON.stringify(renewed));
+    const { value: credentialsEncrypted, keyVersion } = encrypt(orgId, JSON.stringify({ ...current, ...renewed }));
     await tx.update(connections).set({ credentialsEncrypted, keyVersion }).where(byId(orgId, connectionId));
     return renewed.accessToken;
   });
   if (!token) throw new ConnectionLostError();
   return token;
+}
+
+/** The key that proves a webhook came from this connection's service. */
+export async function webhookSecret(orgId: string, connectionId: string): Promise<string | null> {
+  const [row] = await withTenant(orgId, (tx) => tx.select().from(connections).where(byId(orgId, connectionId)));
+  return row && row.status !== "disconnected" ? read(row).webhookSecret ?? null : null;
 }
 
 /** Pauses the connection. Admins hear about it once, however many requests fail. */

@@ -4,6 +4,7 @@ import {
 } from "drizzle-orm/pg-core";
 import type { ExternalIssue } from "../connectors/issue-tracker";
 import type { Priority, Status } from "../core/types";
+import type { Pack } from "../packs/types";
 
 export const app = pgSchema("app");
 export const control = pgSchema("control");
@@ -234,10 +235,12 @@ export const formSubmissions = app.table("form_submissions", {
   ipHash: text("ip_hash").notNull(),
 }, (t) => [index().on(t.orgId, t.createdAt)]);
 
+export type Provider = "linear" | "jira" | "zendesk" | "shopify";
+
 /** An outside service that an organisation has connected. */
 export const connections = app.table("connections", {
   ...base(),
-  provider: text("provider").$type<"linear">().notNull(),
+  provider: text("provider").$type<Provider>().notNull(),
   externalOrgId: text("external_org_id").notNull(),
   credentialsEncrypted: text("credentials_encrypted").notNull(),
   keyVersion: integer("key_version").notNull(),
@@ -245,11 +248,20 @@ export const connections = app.table("connections", {
   status: text("status").$type<"active" | "needs_attention" | "disconnected">().notNull().default("active"),
   settings: jsonb("settings").$type<ConnectionSettings>().notNull(),
 }, (t) => [unique().on(t.orgId, t.id), unique().on(t.orgId, t.provider, t.externalOrgId)]);
-export type ConnectionSettings = { workspace: string; teams: { id: string; name: string }[]; teamId: string | null };
+export type ConnectionSettings = {
+  /** Shown to people. */
+  workspace: string;
+  /** Where new issues can go. Only for issue trackers. */
+  teams: { id: string; name: string }[]; teamId: string | null;
+  /** Zendesk: whether we ask customers of solved tickets if it helped. Someone may use Zendesk's own survey. */
+  askWhenSolved?: boolean;
+  /** Our webhook in the service, so that disconnecting can remove it. */
+  webhookId?: string;
+};
 
 export const webhookEvents = app.table("webhook_events", {
   ...base(),
-  provider: text("provider").$type<"linear">().notNull(),
+  provider: text("provider").$type<Provider>().notNull(),
   deliveryId: text("delivery_id").notNull(),
   // Only what identifies the change. Details are read again from the service.
   payload: jsonb("payload").notNull(),
@@ -324,6 +336,9 @@ export const resolutions = app.table("resolutions", {
   foreignKey({ columns: [t.orgId, t.ticketId], foreignColumns: [tickets.orgId, tickets.id] }),
   foreignKey({ columns: [t.orgId, t.requestMessageId], foreignColumns: [messages.orgId, messages.id] }),
 ]);
+
+/** What kind of support team this is. No row means the default in packs/registry.ts. */
+export const packSettings = app.table("pack_settings", { orgId: text("org_id").primaryKey(), pack: text("pack").$type<Pack["id"]>().notNull() });
 
 /** No row means the default in retention.ts. */
 export const dataSettings = app.table("data_settings", {

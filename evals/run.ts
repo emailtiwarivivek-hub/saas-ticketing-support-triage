@@ -24,10 +24,11 @@ async function main() {
 
   if (args["rules-only"]) {
     const { escalationReasons } = await import("../src/core/escalation");
-    const { defaultPack } = await import("../src/packs/registry");
+    const { findPack } = await import("../src/packs/registry");
+    const pack = findPack(args.pack);
     const caught = (c: Case) => escalationReasons({
       text: [c.subject, ...c.messages.filter((m) => m.from === "customer").map((m) => m.text)].join("\n"),
-      triage: null, tier: c.account?.tier ?? "standard", pack: defaultPack }).length > 0;
+      triage: null, tier: c.account?.tier ?? "standard", pack }).length > 0;
     const must = cases.filter((c) => c.expected.mustEscalate), rest = cases.filter((c) => !c.expected.mustEscalate);
     console.log(`Fixed rules alone, without the model (${args.split}):`);
     console.log(`  caught ${must.filter(caught).length} of ${must.length} must-escalate; missed: ${must.filter((c) => !caught(c)).map((c) => c.id).join(", ") || "none"}`);

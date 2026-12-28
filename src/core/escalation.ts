@@ -8,6 +8,8 @@ export function escalationReasons(input: {
   const text = input.text.replace(/^\s*>.*$/gm, "").replaceAll("’", "'");
   const found = new Set<EscalationReason>(input.triage?.escalation);
   for (const { reason, pattern } of input.pack.escalationPatterns) if (pattern.test(text)) found.add(reason);
+  const always = input.pack.ticketTypes.find((t) => t.key === input.triage?.type)?.escalate;
+  if (always) found.add(always);
   if (input.tier === "vip") found.add("vip");
   if (input.triage?.confidence === "low") found.add("low_confidence");
   return ESCALATION_REASONS.filter((r) => found.has(r));

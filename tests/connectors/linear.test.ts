@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import * as actions from "../../src/app/(app)/settings/connections/actions";
-import { GET } from "../../src/app/api/oauth/linear/callback/route";
+import { GET } from "../../src/app/api/oauth/[provider]/callback/route";
 import { POST } from "../../src/app/api/webhooks/linear/route";
 import { accessToken, activeConnection, chooseTeam, disconnect, getConnection } from "../../src/connectors/connections";
 import { decrypt, encrypt } from "../../src/connectors/crypto";
@@ -24,6 +24,7 @@ vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 beforeEach(async () => { await resetDb(); request.headers = new Headers(); });
 afterEach(() => vi.unstubAllGlobals());
 
+const connectLinear = () => { const form = new FormData(); form.set("provider", "linear"); return actions.connectAction({}, form); };
 const rows = (orgId = "org_a") => withTenant(orgId, (tx) => tx.select().from(connections));
 const tokens = (access = "new") => ({ access_token: access, refresh_token: "r2", expires_in: 86_399 });
 
@@ -150,9 +151,9 @@ describe("the tracker", () => {
 });
 
 describe("signing in to Linear", () => {
-  const callback = (query: string) => GET(new Request(`http://localhost/api/oauth/linear/callback?${query}`)).then((r) => new URL(r.headers.get("location")!).searchParams.get("result"));
+  const callback = (query: string) => GET(new Request(`http://localhost/api/oauth/linear/callback?${query}`), { params: Promise.resolve({ provider: "linear" }) }).then((r) => new URL(r.headers.get("location")!).searchParams.get("result"));
   const start = async () => {
-    const error = await actions.connectLinearAction().catch((e) => e as Error) as Error;
+    const error = await connectLinear().catch((e) => e as Error) as Error;
     return new URL(error.message.replace("redirect ", ""));
   };
   test("works once, asks for little, and only for the admin who started it", async () => {
@@ -161,7 +162,7 @@ describe("signing in to Linear", () => {
     fakeLinear((c) => c.query ? { organization: { id: WORKSPACE, name: "Acme Eng" }, teams: { nodes: [{ id: "t", name: "Core" }] } } : tokens());
 
     request.headers = member.headers;
-    await expect(actions.connectLinearAction()).rejects.toThrow(/permission/);
+    await expect(connectLinear()).rejects.toThrow(/permission/);
     request.headers = owner.headers;
     const url = await start(), state = url.searchParams.get("state");
     expect(url.searchParams.get("scope")).toBe("read,issues:create");

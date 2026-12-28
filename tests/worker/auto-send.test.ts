@@ -1,6 +1,5 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { Pool } from "pg";
-import { AGENT_VERSION } from "../../src/agent/version";
 import { runAgent } from "../../src/agent/pipeline";
 import { AUTO_NOTICE } from "../../src/core/ai-notice";
 import { sendAutomatically, stopAutoSend } from "../../src/core/auto-send";
@@ -13,7 +12,7 @@ import { systemPool } from "../../src/db/client";
 import { withTenant } from "../../src/db/tenant";
 import type { OutgoingEmail } from "../../src/email/mailer";
 import { sendReply } from "../../src/worker/send-reply";
-import { earn, readyDraft } from "../helpers/autonomy";
+import { AGENT_VERSION, earn, readyDraft } from "../helpers/autonomy";
 import { queuedJobs, resetDb } from "../helpers/db";
 import { brief, FakeModelClient, json, triaged } from "../helpers/model";
 import { customerSays } from "../helpers/tickets";

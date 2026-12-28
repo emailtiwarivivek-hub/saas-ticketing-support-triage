@@ -6,10 +6,10 @@ import { requireMember, type Member } from "../../../../auth/session";
 import { decide, linkInstead, PolicyError, retryProposal } from "../../../../core/actions";
 import { stopAutoSend } from "../../../../core/auto-send";
 import { ConflictError, NotFoundError } from "../../../../core/errors";
+import { getPack } from "../../../../core/pack";
 import { addNote, discardDraft, replyToTicket, retryDelivery, updateTicket } from "../../../../core/tickets";
 import { PRIORITIES, STATUSES } from "../../../../core/types";
 import { withTenant, type Tx } from "../../../../db/tenant";
-import { defaultPack } from "../../../../packs/registry";
 
 export type ActionResult = { error?: string };
 
@@ -53,9 +53,11 @@ export async function updateTicketAction(input: {
 }) {
   return run(z.object({
     ticketId, status: z.enum(STATUSES).optional(), priority: z.enum(PRIORITIES).optional(),
-    assigneeId: z.string().min(1).nullable().optional(), type: z.enum(defaultPack.ticketTypes.map((t) => t.key)).optional(),
-  }), input, "", (tx, me, { ticketId, ...change }) =>
-    updateTicket(tx, me.orgId, ticketId, change, { type: "user", id: me.userId }, new Date()));
+    assigneeId: z.string().min(1).nullable().optional(), type: z.string().optional(),
+  }), input, "", async (tx, me, { ticketId, ...change }) => {
+    if (change.type !== undefined && !(await getPack(tx, me.orgId)).ticketTypes.some((t) => t.key === change.type)) throw new NotFoundError("Type");
+    await updateTicket(tx, me.orgId, ticketId, change, { type: "user", id: me.userId }, new Date());
+  });
 }
 
 export async function discardDraftAction(input: { draftId: string }) {
