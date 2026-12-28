@@ -86,6 +86,16 @@ services:
         sync: false
       - key: LINEAR_WEBHOOK_SECRET
         sync: false
+      - key: ZENDESK_CLIENT_ID
+        sync: false
+      - key: ZENDESK_CLIENT_SECRET
+        sync: false
+      - key: ZENDESK_MARKETPLACE_NAME
+        sync: false
+      - key: ZENDESK_MARKETPLACE_ORG_ID
+        sync: false
+      - key: ZENDESK_MARKETPLACE_APP_ID
+        sync: false
 
   - type: worker
     name: support-desk-worker
@@ -114,3 +124,13 @@ services:
         fromService: { type: web, name: support-desk-app, envVarKey: LINEAR_CLIENT_SECRET }
       - key: LINEAR_WEBHOOK_SECRET
         fromService: { type: web, name: support-desk-app, envVarKey: LINEAR_WEBHOOK_SECRET }
+      - key: ZENDESK_CLIENT_ID
+        fromService: { type: web, name: support-desk-app, envVarKey: ZENDESK_CLIENT_ID }
+      - key: ZENDESK_CLIENT_SECRET
+        fromService: { type: web, name: support-desk-app, envVarKey: ZENDESK_CLIENT_SECRET }
+      - key: ZENDESK_MARKETPLACE_NAME
+        fromService: { type: web, name: support-desk-app, envVarKey: ZENDESK_MARKETPLACE_NAME }
+      - key: ZENDESK_MARKETPLACE_ORG_ID
+        fromService: { type: web, name: support-desk-app, envVarKey: ZENDESK_MARKETPLACE_ORG_ID }
+      - key: ZENDESK_MARKETPLACE_APP_ID
+        fromService: { type: web, name: support-desk-app, envVarKey: ZENDESK_MARKETPLACE_APP_ID }

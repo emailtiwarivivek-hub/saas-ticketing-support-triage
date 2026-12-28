@@ -10,7 +10,7 @@ import { replyToTicket, updateTicket } from "./tickets";
 export async function listFixes(tx: Tx, orgId: string) {
   const rows = await tx.select({
     issue: { id: issues.id, key: issues.key, url: issues.url, title: issues.title, completedAt: issues.completedAt },
-    ticket: { id: tickets.id, number: tickets.number, subject: tickets.subject, status: tickets.status, name: contacts.name },
+    ticket: { id: tickets.id, number: tickets.number, subject: tickets.subject, status: tickets.status, closed: tickets.externalClosed, name: contacts.name },
   }).from(issues)
     .innerJoin(issueLinks, and(eq(issueLinks.orgId, issues.orgId), eq(issueLinks.issueId, issues.id), isNull(issueLinks.announcedMessageId)))
     .innerJoin(tickets, and(eq(tickets.orgId, issueLinks.orgId), eq(tickets.id, issueLinks.ticketId), isNull(tickets.erasedAt)))

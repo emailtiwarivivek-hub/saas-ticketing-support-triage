@@ -1,7 +1,8 @@
 import { requireMember } from "../../../../../auth/session";
 import { connectorFor } from "../../../../../connectors/connect";
 import { saveConnection } from "../../../../../connectors/connections";
-import { ConnectedElsewhereError, ServiceUnavailableError } from "../../../../../connectors/errors";
+import { ConnectedElsewhereError, NotAdminError, ServiceUnavailableError } from "../../../../../connectors/errors";
+import { serviceFor } from "../../../../../connectors/services";
 import { takeLookup } from "../../../../../db/org-lookup";
 import { withTenant } from "../../../../../db/tenant";
 import { env } from "../../../../../env";
@@ -21,10 +22,14 @@ export async function GET(request: Request, { params }: { params: Promise<{ prov
   try {
     const connected = await connector.connect(answer, account);
     if (!connected) return back("expired");
-    const id = await saveConnection(me.orgId, me.userId, { provider, ...connected });
+    const id = await saveConnection(me.orgId, me.userId, { provider, ...connected }).catch(async (e) => {
+      await serviceFor(provider).revoke(connected.credentials.accessToken, connected.externalOrgId, connected.settings);
+      throw e;
+    });
     await connector.start?.(me.orgId, id);
   } catch (e) {
     if (e instanceof ConnectedElsewhereError) return back("taken");
+    if (e instanceof NotAdminError) return back("admin");
     if (e instanceof ServiceUnavailableError) return back("unavailable");
     throw e;
   }

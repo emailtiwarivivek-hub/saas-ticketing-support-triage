@@ -1,7 +1,11 @@
 import type { ConnectionSettings, Provider } from "../db/schema";
 import type { Credentials } from "./credentials";
 import { readWorkspace } from "./linear/client";
+import { withTenant } from "../db/tenant";
+import { enqueue } from "../worker/queue";
 import * as linear from "./linear/oauth";
+import { readSubdomain } from "./zendesk/api";
+import * as zendesk from "./zendesk/oauth";
 
 type Connected = { externalOrgId: string; credentials: Credentials; settings: ConnectionSettings };
 /** How an admin connects a service. */
@@ -32,6 +36,16 @@ export const CONNECTORS: Connector[] = [
       const credentials = await linear.exchangeCode(answer.get("code")!);
       return credentials && { credentials, ...await readWorkspace(credentials.accessToken) };
     },
+  },
+  {
+    provider: "zendesk",
+    about: "Keep working in Zendesk. Its tickets are sorted and answered here too: suggested replies appear there as private notes, and approved ones are sent by Zendesk. Tickets of the last 90 days are copied first. An admin of your Zendesk must connect it.",
+    without: "Copied tickets stay here, but are not updated any more. Replies to them cannot be sent.",
+    configured: zendesk.zendeskIsConfigured,
+    account: { label: "Your Zendesk address", example: "acme.zendesk.com", read: readSubdomain },
+    authorizeUrl: zendesk.authorizeUrl,
+    connect: (answer, subdomain) => zendesk.connect(answer.get("code")!, subdomain),
+    start: (orgId) => withTenant(orgId, (tx) => enqueue(tx, "reconcile", { orgId })),
   },
 ];
 

@@ -183,6 +183,13 @@
       "when": 1798472780334,
       "tag": "0025_pack_settings_access_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798473332727,
+      "tag": "0026_zendesk_tickets",
+      "breakpoints": true
     }
   ]
 }

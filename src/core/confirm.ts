@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { findOrg } from "../db/org-lookup";
 import { resolutions, tickets, type ResolutionState } from "../db/schema";
 import { withTenant } from "../db/tenant";
+import { noteForStaff } from "./deliver";
 import { latestResolution, recordResolution } from "./resolution";
 import { lockTicket, updateTicket } from "./tickets";
 
@@ -30,6 +31,9 @@ export async function answerQuestion(token: string, solved: boolean, now: Date):
     const ticket = await lockTicket(tx, orgId, ticketId);
     const latest = await latestResolution(tx, orgId, ticketId);
     if (latest?.id !== resolutionId || latest.state === "reopened") return false;
+    // Answering the same again changes nothing.
+    if (solved && latest.state === "confirmed") return true;
+    await noteForStaff(tx, ticket, solved ? "The customer answered: yes, this solved it." : "The customer answered: no, this did not solve it.", now);
     if (solved) await recordResolution(tx, orgId, ticketId, "customer_yes", now);
     // Reopening records the answer too.
     else if (ticket.status === "solved") await updateTicket(tx, orgId, ticketId, { status: "open" }, { type: "contact", id: ticket.contactId }, now);

@@ -17,6 +17,14 @@ export type Jobs = {
   "auto-send": { orgId: string; draftId: string };
   "autonomy-alert": { orgId: string; ticketType: string; reason: string };
   "budget-alert": { orgId: string; percent: 80 | 100 };
+  /** Reads one ticket again from the system that owns it. */
+  "sync-ticket": { orgId: string; externalId: string };
+  /** The same for old tickets, more slowly, so live ones are not held up. */
+  "sync-history": { orgId: string; externalId: string };
+  /** Finds changes whose webhook never came. Without an organisation: all of them. */
+  "reconcile": { orgId?: string };
+  /** Sends a message to the system that owns the ticket. Without one: only the ticket's status. */
+  "write-back": { orgId: string; ticketId: string; messageId?: string };
   "sla-check": { orgId: string; ticketId: string; kind: "first_response" | "resolution" };
 };
 
@@ -37,5 +45,9 @@ export const QUEUES: Record<keyof Jobs, QueueOptions> = {
   "auto-send": { retryLimit: 3, retryDelay: 15, retryBackoff: true },
   "autonomy-alert": { retryLimit: 5, retryDelay: 30, retryBackoff: true },
   "budget-alert": { retryLimit: 5, retryDelay: 30, retryBackoff: true },
+  "sync-ticket": { retryLimit: 8, retryDelay: 10, retryBackoff: true, expireInSeconds: 600 },
+  "sync-history": { retryLimit: 8, retryDelay: 60, retryBackoff: true, expireInSeconds: 900 },
+  "reconcile": { retryLimit: 3, retryDelay: 60, retryBackoff: true, expireInSeconds: 1800 },
+  "write-back": { retryLimit: 5, retryDelay: 20, retryBackoff: true, expireInSeconds: 600 },
   "sla-check": { retryLimit: 5, retryDelay: 30, retryBackoff: true },
 };

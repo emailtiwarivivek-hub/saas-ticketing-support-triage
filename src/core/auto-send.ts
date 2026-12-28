@@ -75,7 +75,7 @@ async function mayGo(tx: Tx, draft: Draft): Promise<boolean> {
     .where(and(eq(tickets.orgId, orgId), eq(tickets.id, ticketId)));
   const [sorted] = await tx.select().from(triageResults).where(and(eq(triageResults.orgId, orgId), eq(triageResults.messageId, messageId)));
   const automaticReplies = await tx.$count(messages, and(eq(messages.orgId, orgId), eq(messages.ticketId, ticketId),
-    eq(messages.kind, "reply"), eq(messages.isAutomated, false), sql`${messages.authorUserId} is null`));
+    eq(messages.kind, "reply"), eq(messages.isAutomated, false), sql`${messages.authorUserId} is null and ${messages.externalAuthor} is null`));
   const spend = await getSpend(tx, orgId);
   const reasons = gate({
     mode: "auto", canAutoSend: (await getPack(tx, orgId)).ticketTypes.some((t) => t.key === ticketType && t.canAutoSend), typeUnchanged: ticket.type === ticketType,

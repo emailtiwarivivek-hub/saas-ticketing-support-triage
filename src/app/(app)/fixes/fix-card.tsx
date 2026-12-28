@@ -9,11 +9,13 @@ import { announceFixAction } from "./actions";
 
 export function FixCard({ fix }: { fix: Awaited<ReturnType<typeof listFixes>>[number] }) {
   const [note, setNote] = useState("");
+  // Nothing can be added to these, so a teammate must write to the customer another way.
+  const closed = fix.tickets.filter((t) => t.closed);
   const [skipped, setSkipped] = useState<string[]>([]);
   const [reviewing, setReviewing] = useState(false);
   const [error, setError] = useState<string>();
   const [busy, start] = useTransition();
-  const chosen = fix.tickets.filter((t) => !skipped.includes(t.id));
+  const chosen = fix.tickets.filter((t) => !t.closed && !skipped.includes(t.id));
   const messages = `${chosen.length} ${chosen.length === 1 ? "message" : "messages"}`;
   return (
     <section aria-label={fix.key} className="space-y-4 rounded border border-neutral-300 p-4 wrap-anywhere">
@@ -27,7 +29,7 @@ export function FixCard({ fix }: { fix: Awaited<ReturnType<typeof listFixes>>[nu
           </label>
           <fieldset className="space-y-1">
             <legend className="font-medium">Tell these customers</legend>
-            {fix.tickets.map((t) => (
+            {fix.tickets.filter((t) => !t.closed).map((t) => (
               <div key={t.id} className="flex items-center gap-2">
                 <label className="flex items-center gap-2">
                   <input type="checkbox" checked={!skipped.includes(t.id)}
@@ -38,11 +40,12 @@ export function FixCard({ fix }: { fix: Awaited<ReturnType<typeof listFixes>>[nu
               </div>
             ))}
           </fieldset>
+          {closed.length > 0 && <p>Closed in Zendesk, so we cannot tell these customers: {closed.map((t) => <Link key={t.id} className="link mr-2" href={`/tickets/${t.number}`}>#{t.number} {t.name}</Link>)}</p>}
           <button className="button" disabled={!chosen.length}>Review {messages}</button>
         </form>
       ) : (
         <div className="space-y-4">
-          <p>Each customer gets a separate email, and the ticket is marked as solved.</p>
+          <p>Each customer gets a separate message, and the ticket is marked as solved.</p>
           <ul className="space-y-3">
             {chosen.map((t) => <li key={t.id} className="whitespace-pre-wrap rounded border border-neutral-300 p-3">{fixMessage(t.name, note)}</li>)}
           </ul>

@@ -28,6 +28,7 @@ export default async function Ticket({ params }: PageProps<"/tickets/[number]">)
   const members = await listMembers(me.orgId);
   const author = (m: TicketDetail["messages"][number]) => {
     if (m.kind === "inbound") return m.contactName ?? ticket.contact.name;
+    if (m.externalAuthor) return m.externalAuthor;
     if (m.isAutomated) return "Support desk";
     if (!m.authorUserId) return "AI agent";
     if (m.authorUserId === me.userId) return "You";
@@ -36,7 +37,9 @@ export default async function Ticket({ params }: PageProps<"/tickets/[number]">)
   const types = pack.ticketTypes.map(({ key, label }) => ({ key, label }));
   // Sorted before the organisation changed what kind of team it is.
   if (ticket.type && !types.some((t) => t.key === ticket.type)) types.push({ key: ticket.type, label: typeLabel(ticket.type) });
-  const latest = ticket.messages.findLast((m) => m.kind !== "note")!;
+  const inZendesk = ticket.source === "zendesk";
+  // A ticket from Zendesk can consist of notes only.
+  const latest = ticket.messages.findLast((m) => m.kind !== "note");
 
   return (
     <main className="mx-auto max-w-3xl space-y-6 p-6">
@@ -44,10 +47,12 @@ export default async function Ticket({ params }: PageProps<"/tickets/[number]">)
       <header className="space-y-3">
         <h1 className="text-2xl font-semibold wrap-anywhere">#{ticket.number} {ticket.subject}</h1>
         <p>{ticket.contact.name}, {ticket.contact.email}</p>
+        {ticket.zendeskUrl && <p>From Zendesk. <a className="link" href={ticket.zendeskUrl} target="_blank" rel="noreferrer">Open it there</a></p>}
+        {ticket.externalClosed && <p role="status">This ticket is closed or gone in Zendesk, so nothing can be sent. If the customer needs more, start a follow-up in Zendesk.</p>}
         <TicketControls ticketId={ticket.id} status={ticket.status} priority={ticket.priority}
           type={ticket.type} types={types}
           assigneeId={ticket.assigneeId} members={members.map(({ userId, name }) => ({ userId, name }))} />
-        {ticket.resolution && <p>{RESOLUTION[ticket.resolution]}</p>}
+        {ticket.resolution && <p>{ticket.resolution === "awaiting" && inZendesk ? "Solved. The customer has not confirmed it yet." : RESOLUTION[ticket.resolution]}</p>}
         {ticket.issues.map((i) => (
           <p key={i.id}>Linked to <a className="link" href={i.url} target="_blank" rel="noreferrer">{i.key} {i.title}</a> ({i.state})</p>
         ))}
@@ -71,14 +76,15 @@ export default async function Ticket({ params }: PageProps<"/tickets/[number]">)
                 ))}
               </ul>
             )}
-            {(m.delivery === "failed" || m.delivery === "unknown") && <SendAgain messageId={m.id} uncertain={m.delivery === "unknown"} />}
+            {inZendesk && m.delivery === "failed" && <p className="error">Not added to Zendesk, because the ticket changed there or could not be reached. Read what is new, then write again.</p>}
+            {(m.delivery === "unknown" || (m.delivery === "failed" && !inZendesk)) && <SendAgain messageId={m.id} uncertain={m.delivery === "unknown"} />}
           </li>
         ))}
       </ol>
-      {!ticket.draft && latest.kind === "inbound" && (ticket.brief || ticket.escalationReasons.length > 0) &&
+      {!ticket.draft && latest?.kind === "inbound" && (ticket.brief || ticket.escalationReasons.length > 0) &&
         <Brief brief={ticket.brief} reasons={ticket.escalationReasons.map((r) => REASON_LABELS[r])} />}
       {ticket.proposals.map((p) => <ProposalCard key={p.id} proposal={p} />)}
-      <ReplyForm ticketId={ticket.id} latestMessageId={latest.id} draft={ticket.draft} />
+      {!ticket.externalClosed && latest && <ReplyForm ticketId={ticket.id} latestMessageId={latest.id} draft={ticket.draft} inZendesk={inZendesk} />}
     </main>
   );
 }

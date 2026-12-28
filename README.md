@@ -59,6 +59,7 @@ Customers can also write through the public form at `/form/{organisation}`.
 | `AI_MONTHLY_LIMIT_USD` | The most all organisations together may spend on AI in a month. $100 unless set. |
 | `CREDENTIALS_KEYS` | Encrypts the access of connected services: `openssl rand -base64 32`. To change it, add the new key after a comma. |
 | `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET`, `LINEAR_WEBHOOK_SECRET` | Optional, see Linear below |
+| `ZENDESK_CLIENT_ID`, `ZENDESK_CLIENT_SECRET`, `ZENDESK_MARKETPLACE_*` | Optional, see Zendesk below |
 | `EMAIL_MODE` | `file` or `postmark` |
 | `POSTMARK_SERVER_TOKEN` | Needed when `EMAIL_MODE=postmark` |
 | `POSTMARK_WEBHOOK_USER`, `POSTMARK_WEBHOOK_PASSWORD` | Protect the webhook; choose a long random password |
@@ -71,7 +72,7 @@ To run it in production, see [docs/runbook.md](docs/runbook.md). `render.yaml` s
 npm test
 npm run typecheck
 npm run lint
-npm run e2e        # builds the app, then drives it in Chrome on ports 3101 to 3103
+npm run e2e        # builds the app, then drives it in Chrome on ports 3101 to 3106
 npm run rehearse   # runs the real image with the settings of render.yaml, on a new database in Docker; port 3105
 npm run drill      # causes outages and a restore on purpose, with stand-ins; ports 3101 to 3104
 ```
@@ -96,6 +97,19 @@ Optional. It links bug reports to one engineering issue and lists the affected c
 4. An owner or admin connects under Connections and chooses the team for new issues.
 
 This has only been tested against a stand-in for Linear, not the real service.
+
+## Zendesk
+
+Optional. A team keeps working in Zendesk. Its tickets are copied here, suggested replies appear there as private notes, and approved replies are sent by Zendesk. Zendesk's own timers and email rules stay in charge.
+
+1. Create an OAuth client in Zendesk with the redirect URL `{APP_URL}/api/oauth/zendesk/callback`. To serve several Zendesk customers it must be a global one, which Zendesk reviews.
+2. Put its identifier and secret in `.env`, then restart the app and worker. The `ZENDESK_MARKETPLACE_*` values come from Zendesk's marketplace portal.
+3. An owner or admin here, who is also an admin in Zendesk, connects under Connections. Tickets of the last 90 days are copied first, without starting the AI on them.
+4. Our webhook is added by itself. If Zendesk refuses it, or cannot reach `APP_URL`, changes are still found every 10 minutes.
+
+A reply is not sent if someone wrote to the customer in Zendesk meanwhile. Files stay in Zendesk; only their names are shown here.
+
+This has only been tested against a stand-in for Zendesk, not the real service.
 
 ## Who sees AI drafts
 

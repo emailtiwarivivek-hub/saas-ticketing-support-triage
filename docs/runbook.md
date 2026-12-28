@@ -22,7 +22,7 @@ You need a Render account, a Postmark server and an email domain. Costs start as
 2. In Render: New, Blueprint, choose this repository. It asks for:
    - `APP_URL`: the address people will use, such as `https://desk.example.com`
    - `INBOUND_DOMAIN`, `SYSTEM_EMAIL_FROM` and `POSTMARK_SERVER_TOKEN`: see "Postmark" in the README
-   - `GEMINI_API_KEY` and the three `LINEAR_` values: leave empty to start without them
+   - `GEMINI_API_KEY` and the `LINEAR_` and `ZENDESK_` values: leave empty to start without them
    
    Render makes all other passwords itself.
 3. The first start of the app and worker fails, because the database is still empty. Open `support-desk-release` and choose "Trigger Run". Its log ends with "Database is up to date."
@@ -56,7 +56,7 @@ Every database change must work with the version that is still running: add firs
 | `ai-limit` | All organisations together used 80% of `AI_MONTHLY_LIMIT_USD`. At 100% the AI stops for everyone and tickets go on without it. | Look for an organisation that spends unusually much. Then raise the limit and restart the app and worker, or wait for the next month (UTC). |
 | `check-failed` | The check itself failed | Usually the database. Look at `/api/health`. |
 
-A Linear connection that needs attention is not listed: its organisation's admins get an email, because only they can fix it.
+A connection to another service that needs attention is not listed: its organisation's admins get an email, because only they can fix it.
 Logs hold IDs and error types, never email text or addresses. Keep it that way.
 
 ## Stop the AI
@@ -106,6 +106,7 @@ Do nothing at first: each ticket is tried again for about an hour. Tell teams th
 | `BETTER_AUTH_SECRET` | Replace and restart | Everyone signs in again. "Is it solved?" links that were already sent stop working. |
 | `CREDENTIALS_KEYS` | Add the new key after a comma, keep the old ones | None. An old key that leaked still opens old rows, so those organisations must also connect again. |
 | `LINEAR_CLIENT_SECRET`, `LINEAR_WEBHOOK_SECRET` | Change in Linear, then here | Webhooks fail until both match. The daily check catches up. |
+| `ZENDESK_CLIENT_SECRET` | Change in Zendesk, then here, then restart both | Connections cannot renew their access until both match. If that takes too long, admins must connect again. |
 | `POSTMARK_WEBHOOK_PASSWORD` | Change here, then in Postmark's webhook address | Postmark sends again what was refused |
 | `POSTMARK_SERVER_TOKEN`, `GEMINI_API_KEY` | Make a new one, replace, restart, delete the old one | None |
 
@@ -120,6 +121,7 @@ Goal: lose at most 1 hour of data, and be back within 4 hours. Practised only on
    - checks the database roles, and that every table separates organisations;
    - marks waiting replies as unknown and stops waiting automatic ones, because they may have been sent already. A person decides on each;
    - lets approved changes in Linear first look for an earlier result;
+   - replies to Zendesk tickets are safe to send again: we look for our mark there first;
    - erases again every customer and organisation that was erased after the restore point, as recorded in the old database. Without the old database, do this by hand.
 5. Start the app and worker, and check `/api/health/problems`. `replies-unknown` is expected.
 6. Emails that arrived after the restore point are missing. Find them in Postmark's activity or in the old database.

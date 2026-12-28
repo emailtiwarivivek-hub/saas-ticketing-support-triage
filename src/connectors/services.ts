@@ -1,6 +1,7 @@
 import type { ConnectionSettings, Provider } from "../db/schema";
 import type { Credentials } from "./credentials";
 import * as linear from "./linear/oauth";
+import * as zendesk from "./zendesk/oauth";
 
 /** What connections.ts needs from each service. `account` is the connection's external_org_id. */
 export type Service = {
@@ -15,6 +16,7 @@ export type Service = {
 
 export const SERVICES: Partial<Record<Provider, Service>> = {
   linear: { label: "Linear", lost: "Tickets still work, but issues are not created or updated", refresh: linear.refresh, revoke: linear.revoke },
+  zendesk: { label: "Zendesk", lost: "Its tickets are not updated here, and replies to them are not sent", refresh: zendesk.refresh, revoke: zendesk.revoke },
 };
 
 export function serviceFor(provider: Provider): Service {

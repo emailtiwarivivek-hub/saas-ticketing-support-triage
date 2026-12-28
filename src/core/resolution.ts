@@ -1,10 +1,12 @@
 import { createHmac } from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";
 import { addLookup, takeLookup } from "../db/org-lookup";
-import { drafts, messages, resolutions, tickets, type Evidence, type ResolutionState } from "../db/schema";
+import { connections, drafts, messages, resolutions, tickets, type Evidence, type ResolutionState } from "../db/schema";
 import type { Tx } from "../db/tenant";
 import { env } from "../env";
 import { enqueue } from "../worker/queue";
+import { getMode } from "./autonomy";
+import { deliver } from "./deliver";
 import { audit } from "./audit";
 import { QUESTION } from "./fix-message";
 
@@ -43,18 +45,21 @@ export async function recordResolution(tx: Tx, orgId: string, ticketId: string, 
 export async function startResolution(tx: Tx, orgId: string, ticketId: string, now: Date, askedIn?: string): Promise<void> {
   // Solved again before anyone answered: the earlier one stays unconfirmed.
   await recordResolution(tx, orgId, ticketId, "timeout", now);
-  const [ticket] = await tx.select({ firstRespondedAt: tickets.firstRespondedAt }).from(tickets).where(and(eq(tickets.orgId, orgId), eq(tickets.id, ticketId)));
+  const [{ ticket, settings }] = await tx.select({ ticket: tickets, settings: connections.settings }).from(tickets)
+    .leftJoin(connections, and(eq(connections.orgId, tickets.orgId), eq(connections.id, tickets.connectionId))).where(and(eq(tickets.orgId, orgId), eq(tickets.id, ticketId)));
   const [lastReply] = await tx.select({ draftId: drafts.id, author: messages.authorUserId }).from(messages)
     .leftJoin(drafts, and(eq(drafts.orgId, messages.orgId), eq(drafts.sentMessageId, messages.id)))
     .where(and(eq(messages.orgId, orgId), eq(messages.ticketId, ticketId), eq(messages.kind, "reply"), eq(messages.isAutomated, false)))
     .orderBy(desc(messages.seq)).limit(1);
   let requestMessageId = askedIn ?? null;
+  // In shadow mode nothing goes to the other system by itself, and its team may already send a survey.
+  const mayAsk = ticket.source === "native" || (settings?.askWhenSolved !== false && await getMode(tx, orgId, ticket.type) !== "shadow");
   // Without a reply there is nothing to ask about, for example when spam is closed.
-  if (!askedIn && ticket.firstRespondedAt) {
+  if (!askedIn && ticket.firstRespondedAt && mayAsk) {
     const [message] = await tx.insert(messages).values({
       orgId, ticketId, kind: "reply", bodyText: QUESTION, isAutomated: true, delivery: "queued", createdAt: now }).returning({ id: messages.id });
     requestMessageId = message.id;
-    await enqueue(tx, "send-reply", { orgId, messageId: message.id });
+    await deliver(tx, ticket, message.id);
   }
   const [{ id }] = await tx.insert(resolutions).values({
     orgId, ticketId, handledBy: !lastReply?.draftId ? "human" : lastReply.author ? "ai_assisted" : "ai_auto", solvedAt: now, requestMessageId }).returning({ id: resolutions.id });

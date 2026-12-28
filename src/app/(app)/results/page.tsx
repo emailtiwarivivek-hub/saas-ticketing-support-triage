@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireMember } from "../../../auth/session";
+import { getConnection } from "../../../connectors/connections";
 import { getMetrics, METRICS, type Metric } from "../../../core/metrics";
 import { withTenant } from "../../../db/tenant";
 import { DAYS, rangeFrom } from "./range";
@@ -9,13 +10,15 @@ const duration = (minutes: number) => minutes < 90 ? `${Math.round(minutes)} min
 
 export default async function Results({ searchParams }: PageProps<"/results">) {
   const me = await requireMember();
-  const { days, ...range } = rangeFrom((await searchParams).days);
+  const { days, query, ...range } = rangeFrom(await searchParams);
   const m = await withTenant(me.orgId, (tx) => getMetrics(tx, me.orgId, range));
+  const sources = [[undefined, "All tickets"], ["native", "Email and form"], ["zendesk", "Zendesk"]] as const;
+  const hasZendesk = await getConnection(me.orgId, "zendesk") !== null || range.source !== undefined;
   const rows = (names: Metric[]) => names.map((name) => (
     <tr key={name} className="border-b border-neutral-300">
       <th scope="row" className="py-2 pr-4 text-left font-normal">{METRICS[name]}</th>
       <td className="text-right tabular-nums">{m.counts[name]
-        ? <Link className="link" href={`/results/tickets?metric=${name}&days=${days}`}>{m.counts[name]}</Link> : 0}</td>
+        ? <Link className="link" href={`/results/tickets?metric=${name}&${query}`}>{m.counts[name]}</Link> : 0}</td>
     </tr>
   ));
   const table = (title: string, names: Metric[]) => (
@@ -30,9 +33,13 @@ export default async function Results({ searchParams }: PageProps<"/results">) {
       <header className="space-y-3">
         <h1 className="text-2xl font-semibold">Results</h1>
         <nav aria-label="Period" className="flex gap-4">
-          {DAYS.map((d) => <Link key={d} href={`/results?days=${d}`} aria-current={d === days ? "page" : undefined}
+          {DAYS.map((d) => <Link key={d} href={`/results?days=${d}${range.source ? `&source=${range.source}` : ""}`} aria-current={d === days ? "page" : undefined}
             className={d === days ? "font-semibold underline" : ""}>Last {d} days</Link>)}
         </nav>
+        {hasZendesk && <nav aria-label="Source" className="flex gap-4">
+          {sources.map(([s, label]) => <Link key={label} href={`/results?days=${days}${s ? `&source=${s}` : ""}`} aria-current={s === range.source ? "page" : undefined}
+            className={s === range.source ? "font-semibold underline" : ""}>{label}</Link>)}
+        </nav>}
       </header>
       {empty ? <p>No tickets in this period yet. Results appear here once customers write and tickets are solved.</p> : (
         <>
@@ -50,7 +57,7 @@ export default async function Results({ searchParams }: PageProps<"/results">) {
         </>
       )}
       <p className="flex flex-wrap gap-4">
-        {!empty && <a className="link" href={`/api/results?days=${days}`} download>Download as CSV</a>}
+        {!empty && <a className="link" href={`/api/results?${query}`} download>Download as CSV</a>}
         {me.role !== "member" && <Link className="link" href="/results/drafts">Compare AI drafts with replies</Link>}
       </p>
     </main>

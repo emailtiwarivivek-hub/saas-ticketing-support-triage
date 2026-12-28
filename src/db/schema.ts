@@ -48,6 +48,14 @@ export const tickets = app.table("tickets", {
   priority: text("priority").$type<Priority>().notNull(),
   contactId: uuid("contact_id").notNull(),
   type: text("type"),
+  /** Where it lives. Zendesk owns its tickets: we keep a copy, send no email, and run no timers. */
+  source: text("source").$type<"native" | "zendesk">().notNull().default("native"),
+  connectionId: uuid("connection_id"),
+  externalId: text("external_id"),
+  externalUpdatedAt: time("external_updated_at"),
+  externalClosed: boolean("external_closed").notNull().default(false),
+  // The status over there that ours still has to replace. Until then, theirs does not replace ours.
+  statusFrom: text("status_from").$type<Status>(),
   // Set when the model service could not be reached, so people know not to wait for a draft.
   aiState: text("ai_state").$type<"unavailable">(),
   assigneeId: text("assignee_id"),
@@ -68,7 +76,9 @@ export const tickets = app.table("tickets", {
   index().on(t.orgId, t.status),
   index().on(t.orgId, t.assigneeId),
   index().on(t.orgId, t.contactId),
+  unique().on(t.orgId, t.connectionId, t.externalId),
   foreignKey({ columns: [t.orgId, t.contactId], foreignColumns: [contacts.orgId, contacts.id] }),
+  foreignKey({ columns: [t.orgId, t.connectionId], foreignColumns: [connections.orgId, connections.id] }),
 ]);
 
 export const messages = app.table("messages", {
@@ -81,11 +91,15 @@ export const messages = app.table("messages", {
   contactId: uuid("contact_id"),
   bodyText: text("body_text").notNull(),
   emailMessageId: text("email_message_id"),
+  // Its comment in the system that owns the ticket, and who wrote it there if it was one of their agents.
+  externalId: text("external_id"),
+  externalAuthor: text("external_author"),
   isAutomated: boolean("is_automated").notNull().default(false),
   delivery: text("delivery").$type<Delivery>().notNull().default("none"),
 }, (t) => [
   unique().on(t.orgId, t.id),
   unique().on(t.orgId, t.emailMessageId),
+  unique().on(t.orgId, t.ticketId, t.externalId),
   index().on(t.orgId, t.ticketId, t.seq),
   foreignKey({ columns: [t.orgId, t.ticketId], foreignColumns: [tickets.orgId, tickets.id] }),
   foreignKey({ columns: [t.orgId, t.contactId], foreignColumns: [contacts.orgId, contacts.id] }),
@@ -247,6 +261,8 @@ export const connections = app.table("connections", {
   // Disconnected rows stay, because issues still point at them. Their credentials are erased.
   status: text("status").$type<"active" | "needs_attention" | "disconnected">().notNull().default("active"),
   settings: jsonb("settings").$type<ConnectionSettings>().notNull(),
+  // How far the regular check for changes has read.
+  syncCursor: text("sync_cursor"),
 }, (t) => [unique().on(t.orgId, t.id), unique().on(t.orgId, t.provider, t.externalOrgId)]);
 export type ConnectionSettings = {
   /** Shown to people. */
@@ -257,6 +273,8 @@ export type ConnectionSettings = {
   askWhenSolved?: boolean;
   /** Our webhook in the service, so that disconnecting can remove it. */
   webhookId?: string;
+  /** Zendesk: earlier comments are history, which the agent does not answer. */
+  startedAt?: string;
 };
 
 export const webhookEvents = app.table("webhook_events", {

@@ -4,6 +4,7 @@ import { isMember } from "../auth/orgs";
 import { accounts, attachments, auditEvents, contacts, drafts, messages, ticketCounters, tickets, triageResults } from "../db/schema";
 import type { Tx } from "../db/tenant";
 import { enqueue } from "../worker/queue";
+import { deliver } from "./deliver";
 import { recordUse } from "./autonomy";
 import { editRatio } from "./edit-ratio";
 import { AI_NOTICE, AUTO_NOTICE } from "./ai-notice";
@@ -25,21 +26,26 @@ export async function createTicket(tx: Tx, orgId: string, input: {
 }): Promise<{ ticketId: string; messageId: string }> {
   const { now } = input;
   const contactId = await saveContact(tx, orgId, input.contactEmail, input.contactName);
-  const [{ number }] = await tx.insert(ticketCounters).values({ orgId, lastNumber: 1 })
-    .onConflictDoUpdate({ target: ticketCounters.orgId, set: { lastNumber: sql`${ticketCounters.lastNumber} + 1` } })
-    .returning({ number: ticketCounters.lastNumber });
-  const sla = startSla("normal", now);
-  const [{ id: ticketId }] = await tx.insert(tickets).values({
-    orgId, number, subject: input.subject, status: "new", priority: "normal", contactId,
-    // Lowercase hex, since mail systems may change letter case.
-    replyToken: randomBytes(16).toString("hex"),
-    ...sla, createdAt: now, updatedAt: now,
-  }).returning({ id: tickets.id });
+  const { id: ticketId, number, ...sla } = await insertTicket(tx, orgId, { subject: input.subject, contactId, status: "new", now });
   const messageId = await saveCustomerMessage(tx, orgId, ticketId, contactId, input.message, now);
   await enqueue(tx, "sla-check", { orgId, ticketId, kind: "first_response" }, { startAfter: sla.firstResponseDueAt });
   await enqueue(tx, "sla-check", { orgId, ticketId, kind: "resolution" }, { startAfter: sla.resolutionDueAt });
   await audit(tx, orgId, ticketId, { type: "contact", id: contactId }, "ticket.created", { number, messageId });
   return { ticketId, messageId };
+}
+
+export async function insertTicket(tx: Tx, orgId: string, { now, ...values }: { now: Date; subject: string; contactId: string; status: Status }
+  & Partial<Pick<Ticket, "source" | "connectionId" | "externalId" | "solvedAt">>): Promise<Ticket> {
+  const [{ number }] = await tx.insert(ticketCounters).values({ orgId, lastNumber: 1 })
+    .onConflictDoUpdate({ target: ticketCounters.orgId, set: { lastNumber: sql`${ticketCounters.lastNumber} + 1` } })
+    .returning({ number: ticketCounters.lastNumber });
+  const [ticket] = await tx.insert(tickets).values({
+    orgId, number, priority: "normal",
+    // Lowercase hex, since mail systems may change letter case.
+    replyToken: randomBytes(16).toString("hex"),
+    ...startSla("normal", now), createdAt: now, updatedAt: now, ...values,
+  }).returning();
+  return ticket;
 }
 
 export async function addCustomerMessage(
@@ -81,6 +87,7 @@ export async function replyToTicket(tx: Tx, orgId: string, input: {
   const newer = seen && await tx.select({ id: messages.id }).from(messages)
     .where(and(inTicket, gt(messages.seq, seen.seq), ne(messages.kind, "note"))).limit(1);
   if (!newer || newer.length) throw new ConflictError();
+  if (ticket.externalClosed) throw new ConflictError();
 
   const [{ id: messageId }] = await tx.insert(messages).values({
     orgId, ticketId, kind: "reply", authorUserId: userId, delivery: "queued", createdAt: now,
@@ -88,7 +95,7 @@ export async function replyToTicket(tx: Tx, orgId: string, input: {
   }).returning({ id: messages.id });
   const status = nextStatus(ticket.status, "agent_reply");
   const sla = applyStatus({ ...ticket, firstRespondedAt: ticket.firstRespondedAt ?? now }, status, now);
-  await saveChanges(tx, ticket, { status, sla }, now);
+  await saveChanges(tx, ticket, { status, sla, withReply: true }, now);
   await supersedeDrafts(tx, orgId, ticketId);
   if (draftId) {
     const thisDraft = and(eq(drafts.orgId, orgId), eq(drafts.ticketId, ticketId), eq(drafts.id, draftId), ne(drafts.status, "used"));
@@ -99,7 +106,7 @@ export async function replyToTicket(tx: Tx, orgId: string, input: {
       if (userId) await recordUse(tx, orgId, draftId, userId, ratio);
     }
   }
-  await enqueue(tx, "send-reply", { orgId, messageId });
+  await deliver(tx, ticket, messageId);
   await audit(tx, orgId, ticketId, userId ? { type: "user", id: userId } : { type: "system", id: "agent" }, "reply.added",
     { messageId, ...(draftId && { draftId }), ...changed("status", ticket.status, status) });
   return messageId;
@@ -117,10 +124,12 @@ export async function discardDraft(tx: Tx, orgId: string, draftId: string, userI
 export async function addNote(tx: Tx, orgId: string, input: {
   ticketId: string; userId: string; bodyText: string; now: Date;
 }): Promise<string> {
-  await lockTicket(tx, orgId, input.ticketId);
+  const ticket = await lockTicket(tx, orgId, input.ticketId), elsewhere = ticket.source !== "native" && !ticket.externalClosed;
   const [{ id: messageId }] = await tx.insert(messages).values({
     orgId, ticketId: input.ticketId, kind: "note", authorUserId: input.userId, bodyText: input.bodyText, createdAt: input.now,
+    delivery: elsewhere ? "queued" : "none",
   }).returning({ id: messages.id });
+  if (elsewhere) await deliver(tx, ticket, messageId);
   await audit(tx, orgId, input.ticketId, { type: "user", id: input.userId }, "note.added", { messageId });
   return messageId;
 }
@@ -176,7 +185,7 @@ export async function applyTriage(
 }
 
 /** Drafts answer the conversation as it was, so any new message replaces them. */
-async function supersedeDrafts(tx: Tx, orgId: string, ticketId: string): Promise<void> {
+export async function supersedeDrafts(tx: Tx, orgId: string, ticketId: string): Promise<void> {
   await tx.update(drafts).set({ status: "superseded", autoSendAt: null })
     .where(and(eq(drafts.orgId, orgId), eq(drafts.ticketId, ticketId), inArray(drafts.status, ["ready", "blocked"])));
   await tx.update(tickets).set({ aiState: null }).where(and(eq(tickets.orgId, orgId), eq(tickets.id, ticketId)));
@@ -192,8 +201,12 @@ export async function lockTicket(tx: Tx, orgId: string, ticketId: string): Promi
 
 const changed = <T>(name: string, from: T, to: T) => (from === to ? {} : { [name]: { from, to } });
 
-async function saveChanges(tx: Tx, before: Ticket, after: {
+export async function saveChanges(tx: Tx, before: Ticket, after: {
   status: Status; sla: SlaState; priority?: Priority; assigneeId?: string | null; type?: string | null; askedIn?: string;
+  /** A reply on its way carries the new status to the system that owns the ticket. */
+  withReply?: boolean;
+  /** The change was read from that system. */
+  theirs?: { closed: boolean };
 }, now: Date): Promise<void> {
   const { status, sla, priority, assigneeId, type } = after;
   const { firstResponseDueAt, firstRespondedAt, resolutionDueAt, pausedAt } = sla;
@@ -203,9 +216,16 @@ async function saveChanges(tx: Tx, before: Ticket, after: {
     updatedAt: now,
   }).where(and(eq(tickets.orgId, before.orgId), eq(tickets.id, before.id)));
 
-  if (status === "solved" && before.status !== "solved") await startResolution(tx, before.orgId, before.id, now, after.askedIn);
+  if (before.source !== "native" && !after.theirs && status !== before.status) {
+    const from = before.statusFrom ?? before.status;
+    await tx.update(tickets).set({ statusFrom: from === status ? null : from }).where(and(eq(tickets.orgId, before.orgId), eq(tickets.id, before.id)));
+    if (!after.withReply) await enqueue(tx, "write-back", { orgId: before.orgId, ticketId: before.id });
+  }
+  // Closed there long after it was solved, or because our "open" could not be applied. Neither is a new solution.
+  if (status === "solved" && before.status !== "solved" && !after.theirs?.closed) await startResolution(tx, before.orgId, before.id, now, after.askedIn);
   if (status === "open" && before.status !== "open") await recordResolution(tx, before.orgId, before.id, "customer_no", now);
 
+  if (before.source !== "native") return;
   // Checks do nothing while the clock is paused, so ending a pause needs a new one even if the due time is the same.
   const resumed = before.pausedAt !== null && pausedAt === null;
   const job = { orgId: before.orgId, ticketId: before.id };
@@ -215,7 +235,7 @@ async function saveChanges(tx: Tx, before: Ticket, after: {
     await enqueue(tx, "sla-check", { ...job, kind: "resolution" }, { startAfter: resolutionDueAt });
 }
 
-async function saveContact(tx: Tx, orgId: string, email: string, name: string): Promise<string> {
+export async function saveContact(tx: Tx, orgId: string, email: string, name: string): Promise<string> {
   const [account] = await tx.select({ id: accounts.id }).from(accounts)
     .where(and(eq(accounts.orgId, orgId), eq(accounts.domain, email.toLowerCase().split("@").at(-1)!)));
   const [{ id }] = await tx.insert(contacts).values({ orgId, email: email.toLowerCase(), name: name || email, accountId: account?.id })
@@ -246,6 +266,7 @@ export async function retryDelivery(tx: Tx, orgId: string, messageId: string, us
     .where(and(eq(messages.orgId, orgId), eq(messages.id, messageId), inArray(messages.delivery, ["failed", "unknown"])))
     .returning({ ticketId: messages.ticketId });
   if (!message) throw new ConflictError();
-  await enqueue(tx, "send-reply", { orgId, messageId });
+  const [ticket] = await tx.select().from(tickets).where(and(eq(tickets.orgId, orgId), eq(tickets.id, message.ticketId)));
+  await deliver(tx, ticket, messageId);
   await audit(tx, orgId, message.ticketId, { type: "user", id: userId }, "reply.retried", { messageId });
 }

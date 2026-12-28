@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireMember, requireRole } from "../../../../auth/session";
 import { connectorFor } from "../../../../connectors/connect";
-import { chooseTeam, disconnect } from "../../../../connectors/connections";
+import { chooseTeam, disconnect, setAsking } from "../../../../connectors/connections";
 import { serviceFor } from "../../../../connectors/services";
 import { addLookup } from "../../../../db/org-lookup";
 import { withTenant } from "../../../../db/tenant";
@@ -34,6 +34,12 @@ export async function chooseTeamAction(form: FormData) {
   const me = await requireAdmin();
   const { connectionId, teamId } = z.object({ connectionId: z.uuid(), teamId: z.string().min(1) }).parse(Object.fromEntries(form));
   await chooseTeam(me.orgId, me.userId, connectionId, teamId);
+  revalidatePath("/settings/connections");
+}
+
+export async function setAskingAction(form: FormData) {
+  const me = await requireAdmin();
+  await setAsking(me.orgId, me.userId, z.uuid().parse(form.get("connectionId")), form.get("ask") === "on");
   revalidatePath("/settings/connections");
 }
 

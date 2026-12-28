@@ -3,6 +3,8 @@ import { ConnectionLostError, ServiceRejectedError, ServiceUnavailableError } fr
 import { getTracker, type ExternalIssue } from "../connectors/issue-tracker";
 import { PolicyError, propose } from "../core/actions";
 import { planAutoSend } from "../core/auto-send";
+import { getMode } from "../core/autonomy";
+import { noteForStaff } from "../core/deliver";
 import { candidateIssues, hasIssueOrProposal } from "../core/issues";
 import { matchIssue } from "./match-issue";
 import { escalationReasons } from "../core/escalation";
@@ -10,6 +12,7 @@ import { getPack } from "../core/pack";
 import { applyTriage, lockTicket } from "../core/tickets";
 import { drafts, handoffBriefs, tickets, triageResults } from "../db/schema";
 import { withTenant, type Tx } from "../db/tenant";
+import { env } from "../env";
 import type { EscalationReason, Pack, Triage } from "../packs/types";
 import { checkDraft } from "./check";
 import { GeminiModelClient, ModelOutputError, ModelUnavailableError, type ModelClient } from "./client";
@@ -112,14 +115,21 @@ async function draft(client: ModelClient, pack: Pack, job: Job, ticket: TicketCo
   const label = new Map(found.sources.map((s) => [s.id, s.label]));
   const citations = found.citations.map((c) => ({ ...c, label: label.get(c.chunkId) }));
   await save(job, async (tx) => {
-    const { type } = await lockTicket(tx, job.orgId, job.ticketId);
+    const ticket = await lockTicket(tx, job.orgId, job.ticketId);
     const [saved] = await tx.insert(drafts).values({
-      ...job, body, citations, checks, status: checks.pass ? "ready" : "blocked", ticketType: type, agentVersion: agentVersion(pack),
+      ...job, body, citations, checks, status: checks.pass ? "ready" : "blocked", ticketType: ticket.type, agentVersion: agentVersion(pack),
     }).onConflictDoNothing().returning({ id: drafts.id });
-    if (saved) await planAutoSend(tx, job.orgId, saved.id, new Date());
+    if (!saved) return;
+    if (checks.pass && await getMode(tx, job.orgId, ticket.type) !== "shadow")
+      await noteForStaff(tx, ticket, draftNote(body, [...new Set(citations.map((c) => c.label ?? ""))], ticket.number), new Date());
+    await planAutoSend(tx, job.orgId, saved.id, new Date());
   });
   return true;
 }
+
+const draftNote = (body: string, sources: string[], number: number) => [
+  "Suggested reply. The customer has not received it.", body, sources.length ? `Sources:\n${sources.map((s) => `- ${s}`).join("\n")}` : "",
+  `Read, change or send it here:\n${new URL(`/tickets/${number}`, env.APP_URL).href}`].filter(Boolean).join("\n\n");
 
 /** Saves only if the ticket has not moved on. The lock makes a new message wait until this is saved. */
 const save = (job: Job, write: (tx: Tx) => Promise<unknown>, finished = true) => withTenant(job.orgId, async (tx) => {

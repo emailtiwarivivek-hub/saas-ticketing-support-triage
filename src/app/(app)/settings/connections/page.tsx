@@ -2,7 +2,7 @@ import { requireMember } from "../../../../auth/session";
 import { CONNECTORS } from "../../../../connectors/connect";
 import { listConnections } from "../../../../connectors/connections";
 import { serviceFor } from "../../../../connectors/services";
-import { chooseTeamAction, disconnectAction } from "./actions";
+import { chooseTeamAction, disconnectAction, setAskingAction } from "./actions";
 import { ConnectForm } from "./connect-form";
 
 const RESULTS: Record<string, (label: string) => string> = {
@@ -10,6 +10,7 @@ const RESULTS: Record<string, (label: string) => string> = {
   declined: (s) => `${s} was not connected, because access was declined.`,
   expired: () => "That connection link was no longer valid. Please try again.",
   taken: (s) => `This ${s} account is already connected to another organisation here.`,
+  admin: (s) => `${s} was not connected. Someone who is an admin there must do it.`,
   unavailable: (s) => `${s} did not answer. Please try again in a few minutes.`,
 };
 
@@ -58,6 +59,16 @@ export default async function Connections({ searchParams }: PageProps<"/settings
                     </form>
                     {!teamId && <p role="status">Choose where new issues go before issues can be created.</p>}
                   </>
+                )}
+                {provider === "zendesk" && (
+                  <form action={setAskingAction} className="flex items-center gap-3">
+                    <input type="hidden" name="connectionId" value={now.id} />
+                    <label className="flex grow items-center gap-2">
+                      <input type="checkbox" name="ask" key={String(now.settings.askWhenSolved)} defaultChecked={now.settings.askWhenSolved !== false} />
+                      Ask customers whether a solved ticket helped. Switch this off if you use Zendesk’s own survey.
+                    </label>
+                    <button className="button">Save</button>
+                  </form>
                 )}
                 <details>
                   <summary>Disconnect {label}</summary>

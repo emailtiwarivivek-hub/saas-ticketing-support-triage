@@ -19,6 +19,14 @@ Milestones 1-3 constraints apply. Also:
 - Never overwrite a Zendesk change we have not read.
 - Commit after each task, with tests passing.
 
+## Built on 28 December 2026, before the gate
+
+The user asked for this milestone before a partner needed it. Tasks 1-4 and the automated part of task 5 are done, against a stand-in. Task 0, the sandbox run, the load run and Zendesk's review still need real accounts. Choices made while building:
+
+- `write-back` carries `{ orgId, ticketId, messageId? }`. Every comment we write is a row in `messages`; its ID is the marker in the audit's metadata, and is always looked for before writing.
+- `addComment` takes the public comments we have read instead of one last ID, and uses `safe_update` with the time read before them. Zendesk documents a 409 for this.
+- A status change is remembered in `tickets.status_from` until Zendesk has it. If someone there changed it first, theirs counts.
+
 ## Review Focus
 
 1. **Our own note triggers Zendesk's webhook:** it is ignored, so there is no loop (Task 2).
@@ -57,15 +65,15 @@ type ExternalTicket = { externalId: string; subject: string; status: Status; upd
   comments: { externalId: string; authorId: string; isStaff: boolean; public: boolean; body: string; createdAt: Date }[] };
 ```
 
-- [ ] **Tests**
+- [x] **Tests**
   - `an expiring access token is refreshed once, even with parallel requests`, and the new refresh token is saved before use.
   - `429 waits for the time Zendesk gives, then continues` *(Review Focus 4)*.
   - `background sync uses at most half of the plan's request allowance`.
   - `webhook signature covers timestamp + raw body`; stale or wrong signatures return 401.
   - `the subdomain must be a plain Zendesk subdomain`, so requests cannot be sent elsewhere.
   - `disconnecting removes our webhook and deletes the credentials`.
-- [ ] **Implement** on milestone 3's `connections` and `webhook_events`. Zendesk's published limits run from 200 requests a minute (Team) to 700 (Enterprise). Read response headers instead of assuming a plan.
-- [ ] **Run**; commit `feat: zendesk connection`.
+- [x] **Implement** on milestone 3's `connections` and `webhook_events`. Zendesk's published limits run from 200 requests a minute (Team) to 700 (Enterprise). Read response headers instead of assuming a plan.
+- [x] **Run**; commit `feat: zendesk connection`.
 
 ---
 
@@ -82,7 +90,7 @@ type ExternalTicket = { externalId: string; subject: string; status: Status; upd
 | pending, on-hold | `pending` |
 | solved, closed | `solved` |
 
-- [ ] **Tests**
+- [x] **Tests**
   - `a webhook only signals a change; the ticket is always fetched fresh`.
   - `events out of order or repeated end in the same state`.
   - `our own comments are recognised and do not start the agent` *(Review Focus 1)*.
@@ -92,8 +100,8 @@ type ExternalTicket = { externalId: string; subject: string; status: Status; upd
   - `connecting imports 90 days of history without running the agent on it`.
   - `our SLA timers and email do not run for Zendesk tickets`.
   - `a requester without an email address still syncs`.
-- [ ] **Implement.** Reconcile every 10 minutes with Zendesk's incremental export, saving the cursor in the same transaction as the results.
-- [ ] **Run**; commit `feat: zendesk ticket sync`.
+- [x] **Implement.** Reconcile every 10 minutes with Zendesk's incremental export, saving the cursor in the same transaction as the results.
+- [x] **Run**; commit `feat: zendesk ticket sync`.
 
 ---
 
@@ -103,7 +111,7 @@ type ExternalTicket = { externalId: string; subject: string; status: Status; upd
 
 **Interfaces produced:** job `write-back { orgId, ticketId, kind: "draft_note" | "reply" | "status", refId }`
 
-- [ ] **Tests**
+- [x] **Tests**
   - `in shadow mode, nothing is written to Zendesk`.
   - `in approve mode, one private note holds the draft, sources and a link to approve`.
   - `an approved reply is public, exactly as approved, and appears once`.
@@ -111,27 +119,27 @@ type ExternalTicket = { externalId: string; subject: string; status: Status; upd
   - `after a timeout, existing comments are checked for our marker before retrying`.
   - `if still unclear, the state is unknown and a person decides`.
   - `a closed Zendesk ticket shows a clear message` instead of failing repeatedly.
-- [ ] **Implement.** Use Zendesk's protected update (`safe_update` with the last seen time) so a ticket that changed is rejected. Confirm its exact behaviour in the Tickets API reference and sandbox; research did not verify it. If it proves insufficient, re-fetch immediately before writing and document the small remaining window.
-- [ ] **Run**; commit `feat: zendesk notes and approved replies`.
+- [x] **Implement.** Use Zendesk's protected update (`safe_update` with the last seen time) so a ticket that changed is rejected. Confirm its exact behaviour in the Tickets API reference and sandbox; research did not verify it. If it proves insufficient, re-fetch immediately before writing and document the small remaining window.
+- [x] **Run**; commit `feat: zendesk notes and approved replies`.
 
 ---
 
 ### Task 4: Closed loop and verified resolution for Zendesk
 
-- [ ] **Tests**
+- [x] **Tests**
   - `fix updates go out as Zendesk public replies`.
   - `solving in Zendesk starts resolution tracking here`.
   - `the confirmation link is posted once, and its answer appears as a private note`.
   - `"No" reopens the Zendesk ticket`; `if it is closed, a follow-up is opened`.
   - `the dashboard can be split by native and Zendesk`.
-- [ ] **Implement** by routing replies through one `deliver(ticket, message)` function that picks email or Zendesk from `ticket.source`. Teams already using Zendesk's satisfaction survey can switch our question off; those tickets are then reported as unconfirmed unless other evidence exists.
-- [ ] **Run**; commit `feat: closed loop for zendesk tickets`.
+- [x] **Implement** by routing replies through one `deliver(ticket, message)` function that picks email or Zendesk from `ticket.source`. Teams already using Zendesk's satisfaction survey can switch our question off; those tickets are then reported as unconfirmed unless other evidence exists.
+- [x] **Run**; commit `feat: closed loop for zendesk tickets`.
 
 ---
 
 ### Task 5: Exit test
 
-- [ ] Automated: run the full flow against recorded Zendesk responses, with duplicate, late and missing webhooks.
+- [x] Automated: run the full flow against recorded Zendesk responses, with duplicate, late and missing webhooks.
 - [ ] Sandbox: 50 tickets including merges, private notes, attachments and simultaneous agent replies. Expect no duplicate public replies, no loops and no lost tickets.
 - [ ] Load: import 10,000 tickets while live tickets continue. Live tickets appear within 1 minute.
 - [ ] Submit for Zendesk review and record the date and feedback.

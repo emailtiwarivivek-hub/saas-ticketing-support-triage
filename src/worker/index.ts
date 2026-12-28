@@ -15,7 +15,10 @@ import { runAction } from "./run-action";
 import { importDocJob } from "./import-doc";
 import { processInbound } from "./process-inbound";
 import { QUEUES, type Jobs } from "./queue";
+import { reconcile } from "./reconcile";
 import { sendReply } from "./send-reply";
+import { syncTicket } from "./sync-ticket";
+import { writeBack } from "./write-back";
 import { checkSla } from "./sla-check";
 
 const boss = new PgBoss({ connectionString: env.SYSTEM_DATABASE_URL, migrate: false, createSchema: false });
@@ -52,6 +55,11 @@ async function main() {
   await handle("auto-send", (job) => sendAutomatically(job, new Date()));
   await handle("autonomy-alert", (job) => alertAutonomy(job, getMailer()));
   await handle("budget-alert", (job) => alertBudget(job, getMailer()));
+  await handle("sync-ticket", (job) => syncTicket(job));
+  await handle("sync-history", (job) => syncTicket(job, true));
+  await handle("write-back", writeBack);
+  await handle("reconcile", reconcile);
+  await boss.schedule("reconcile", "*/10 * * * *");
   await handle("sla-check", (job) => checkSla(job, new Date()));
   console.log("Worker started.");
 }

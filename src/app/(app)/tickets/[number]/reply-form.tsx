@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { addNoteAction, sendReplyAction } from "./actions";
 import { DraftPanel, type Draft } from "./draft-panel";
 
-export function ReplyForm({ ticketId, latestMessageId, draft }: { ticketId: string; latestMessageId: string; draft: Draft | null }) {
+export function ReplyForm({ ticketId, latestMessageId, draft, inZendesk }: { inZendesk: boolean; ticketId: string; latestMessageId: string; draft: Draft | null }) {
   const [mode, setMode] = useState<"reply" | "note">("reply");
   const [text, setText] = useState("");
   // Fixed when typing starts, so a customer message that arrives meanwhile is noticed before sending.
@@ -44,7 +44,7 @@ export function ReplyForm({ ticketId, latestMessageId, draft }: { ticketId: stri
         ))}
       </div>
       <label className="block">
-        <span className="text-sm">{isNote ? "Only your team sees this note" : "The customer receives this by email"}</span>
+        <span className="text-sm">{isNote ? inZendesk ? "Only your team sees this note, here and in Zendesk" : "Only your team sees this note" : inZendesk ? "Zendesk sends this to the customer" : "The customer receives this by email"}</span>
         <textarea id="reply-text" className={`field ${isNote ? "note" : ""}`} rows={6} required maxLength={50_000} value={text}
           onChange={(e) => {
             if (!text) setSeen(latestMessageId);

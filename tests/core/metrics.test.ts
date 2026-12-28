@@ -74,8 +74,8 @@ test("the CSV has one line for each ticket and nothing a customer wrote", async 
   await solved("customer_yes");
   const csv = await withTenant(org, (tx) => exportCsv(tx, org, range()));
   expect(csv.trim().split("\r\n")).toEqual([
-    "ticket,type,priority,status,created,first_reply,resolution,evidence,handled_by,solved,ai_cost_usd",
-    expect.stringMatching(/^1,,normal,solved,\S+Z,\S+Z,confirmed,customer_link,human,\S+Z,0$/)]);
+    "ticket,source,type,priority,status,created,first_reply,resolution,evidence,handled_by,solved,ai_cost_usd",
+    expect.stringMatching(/^1,native,,normal,solved,\S+Z,\S+Z,confirmed,customer_link,human,\S+Z,0$/)]);
   expect(csv).not.toContain("SECRET");
   await expect(GET(new Request("http://localhost/api/results"))).rejects.toThrow("redirect /sign-in");
 });

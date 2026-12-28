@@ -56,6 +56,7 @@ export default async function Inbox({ searchParams }: PageProps<"/inbox">) {
               {items.map((t) => (
                 <tr key={t.number} className="border-b border-neutral-300">
                   <td className="py-3 pr-4"><Link className="link" href={`/tickets/${t.number}`}>#{t.number} {t.subject}</Link>
+                    {t.source === "zendesk" && <span className="block text-sm opacity-75">Zendesk</span>}
                     {t.aiState && <span className="block text-sm opacity-75">AI unavailable</span>}</td>
                   <td className="pr-4">{t.contactName}<br /><span className="text-sm opacity-75">{t.contactEmail}</span></td>
                   <td className="pr-4 capitalize">{t.status}</td>

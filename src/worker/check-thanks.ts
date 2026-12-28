@@ -4,6 +4,7 @@ import { saysOnlyThanks } from "../agent/thanks";
 import { recordResolution } from "../core/resolution";
 import { lockTicket, reopenForMessage } from "../core/tickets";
 import { withTenant } from "../db/tenant";
+import { enqueue } from "./queue";
 import type { Jobs } from "./queue";
 
 const gemini = new GeminiModelClient();
@@ -20,10 +21,13 @@ export async function checkThanks(job: Jobs["check-thanks"], model: ModelClient 
     throw e;
   });
   await withTenant(orgId, async (tx) => {
-    await lockTicket(tx, orgId, ticketId);
+    const { source } = await lockTicket(tx, orgId, ticketId);
     // Someone wrote or reopened it meanwhile, and that already started what is needed.
     if (!isLatest(await loadTicket(tx, orgId, ticketId))) return;
-    if (onlyThanks) await recordResolution(tx, orgId, ticketId, "customer_message", new Date());
-    else await reopenForMessage(tx, orgId, ticketId, messageId, new Date());
+    if (onlyThanks) {
+      await recordResolution(tx, orgId, ticketId, "customer_message", new Date());
+      // Zendesk reopened its ticket when the message arrived.
+      if (source !== "native") await enqueue(tx, "write-back", { orgId, ticketId });
+    } else await reopenForMessage(tx, orgId, ticketId, messageId, new Date());
   });
 }

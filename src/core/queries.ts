@@ -1,26 +1,27 @@
-import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, not, sql, type SQL } from "drizzle-orm";
 import type { Check } from "../agent/check";
 import type { HandoffBrief } from "../agent/handoff";
 import type { Citation } from "../agent/investigate";
-import { attachments, contacts, drafts, handoffBriefs, issueLinks, issues, messages, tickets, triageResults } from "../db/schema";
+import { attachments, connections, contacts, drafts, handoffBriefs, issueLinks, issues, messages, tickets, triageResults } from "../db/schema";
 import type { Tx } from "../db/tenant";
 import type { EscalationReason } from "../packs/types";
 import { getMode } from "./autonomy";
+import { showEmail } from "./mirror";
 import { openProposals } from "./actions";
 import { latestResolution } from "./resolution";
 import type { Priority, Status } from "./types";
 
 export type TicketRow = {
   number: number; subject: string; contactName: string; contactEmail: string; status: Status; priority: Priority;
-  assigneeId: string | null; aiState: "unavailable" | null; dueKind: "Reply" | "Resolution"; dueAt: Date | null;
+  source: "native" | "zendesk"; assigneeId: string | null; aiState: "unavailable" | null; dueKind: "Reply" | "Resolution"; dueAt: Date | null;
 };
 export type TicketDetail = NonNullable<Awaited<ReturnType<typeof getTicket>>>;
 
 const PAGE = 50;
 const byContact = and(eq(contacts.orgId, tickets.orgId), eq(contacts.id, tickets.contactId));
 const nextDue = sql`case when ${tickets.firstRespondedAt} is null then ${tickets.firstResponseDueAt} else ${tickets.resolutionDueAt} end`;
-// Tickets whose clock is stopped come last, newest first.
-const sortKey = sql`case when ${tickets.pausedAt} is null then ${nextDue} else 'infinity' end`;
+// Tickets without a running clock come last, newest first.
+const sortKey = sql`case when ${tickets.pausedAt} is null and ${tickets.source} = 'native' then ${nextDue} else 'infinity' end`;
 
 export async function listTickets(tx: Tx, orgId: string, filter: {
   view: "mine" | "unassigned" | "all"; status?: Status; userId: string; cursor?: string;
@@ -36,7 +37,7 @@ export async function listTickets(tx: Tx, orgId: string, filter: {
   }
   const rows = await tx.select({
     number: tickets.number, subject: tickets.subject, contactName: contacts.name, contactEmail: contacts.email,
-    status: tickets.status, priority: tickets.priority, assigneeId: tickets.assigneeId, aiState: tickets.aiState, pausedAt: tickets.pausedAt,
+    status: tickets.status, source: tickets.source, priority: tickets.priority, assigneeId: tickets.assigneeId, aiState: tickets.aiState, pausedAt: tickets.pausedAt,
     firstRespondedAt: tickets.firstRespondedAt, firstResponseDueAt: tickets.firstResponseDueAt,
     resolutionDueAt: tickets.resolutionDueAt,
     key: sql<string>`lower(extract(epoch from ${sortKey})::text)`,
@@ -46,25 +47,27 @@ export async function listTickets(tx: Tx, orgId: string, filter: {
   const page = rows.slice(0, PAGE), last = page.at(-1);
   return {
     items: page.map((t) => ({
-      number: t.number, subject: t.subject, contactName: t.contactName, contactEmail: t.contactEmail,
-      status: t.status, priority: t.priority, assigneeId: t.assigneeId, aiState: t.aiState,
+      number: t.number, subject: t.subject, contactName: t.contactName, contactEmail: showEmail(t.contactEmail),
+      source: t.source, status: t.status, priority: t.priority, assigneeId: t.assigneeId, aiState: t.aiState,
       dueKind: t.firstRespondedAt ? "Resolution" : "Reply",
-      dueAt: t.pausedAt ? null : t.firstRespondedAt ? t.resolutionDueAt : t.firstResponseDueAt,
+      dueAt: t.pausedAt || t.source !== "native" ? null : t.firstRespondedAt ? t.resolutionDueAt : t.firstResponseDueAt,
     })),
     nextCursor: rows.length > PAGE && last ? `${last.key}_${last.number}` : null,
   };
 }
 
 export async function getTicket(tx: Tx, orgId: string, number: number) {
-  const [row] = await tx.select({ ticket: tickets, contact: { name: contacts.name, email: contacts.email } })
-    .from(tickets).innerJoin(contacts, byContact).where(and(eq(tickets.orgId, orgId), eq(tickets.number, number), isNull(tickets.erasedAt)));
+  const [row] = await tx.select({ ticket: tickets, contact: { name: contacts.name, email: contacts.email }, zendesk: connections.externalOrgId })
+    .from(tickets).innerJoin(contacts, byContact)
+    .leftJoin(connections, and(eq(connections.orgId, tickets.orgId), eq(connections.id, tickets.connectionId))).where(and(eq(tickets.orgId, orgId), eq(tickets.number, number), isNull(tickets.erasedAt)));
   if (!row) return null;
   const inTicket = and(eq(messages.orgId, orgId), eq(messages.ticketId, row.ticket.id));
   const thread = await tx.select({
     id: messages.id, kind: messages.kind, authorUserId: messages.authorUserId, contactName: contacts.name,
-    bodyText: messages.bodyText, isAutomated: messages.isAutomated, delivery: messages.delivery, createdAt: messages.createdAt,
+    bodyText: messages.bodyText, isAutomated: messages.isAutomated, delivery: messages.delivery, externalAuthor: messages.externalAuthor, createdAt: messages.createdAt,
   }).from(messages).leftJoin(contacts, and(eq(contacts.orgId, messages.orgId), eq(contacts.id, messages.contactId)))
-    .where(inTicket).orderBy(asc(messages.seq));
+    // What we wrote for people who work in Zendesk is shown here in other ways.
+    .where(and(inTicket, not(and(eq(messages.kind, "note"), messages.isAutomated)!))).orderBy(asc(messages.seq));
   const files = await tx.select({
     id: attachments.id, messageId: attachments.messageId, filename: attachments.filename, sizeBytes: attachments.sizeBytes,
   }).from(attachments).innerJoin(messages, and(eq(messages.orgId, attachments.orgId), eq(messages.id, attachments.messageId)))
@@ -85,7 +88,8 @@ export async function getTicket(tx: Tx, orgId: string, number: number) {
     .where(and(eq(issueLinks.orgId, orgId), eq(issueLinks.ticketId, row.ticket.id)));
   const resolution = await latestResolution(tx, orgId, row.ticket.id);
   return {
-    ...row.ticket, resolution: resolution?.state ?? null, contact: row.contact,
+    ...row.ticket, resolution: resolution?.state ?? null, contact: { ...row.contact, email: showEmail(row.contact.email) },
+    zendeskUrl: row.zendesk && row.ticket.externalId ? `https://${row.zendesk}.zendesk.com/agent/tickets/${row.ticket.externalId}` : null,
     proposals, issues: linked,
     // In shadow mode drafts are only for the comparison page.
     draft: draft && await getMode(tx, orgId, row.ticket.type) !== "shadow" ? draft : null, brief: brief?.content ?? null, escalationReasons: (triage?.reasons ?? []) as EscalationReason[],

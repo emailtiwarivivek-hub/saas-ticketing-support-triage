@@ -65,6 +65,15 @@ export async function chooseTeam(orgId: string, userId: string, connectionId: st
   });
 }
 
+export async function setAsking(orgId: string, userId: string, connectionId: string, askWhenSolved: boolean): Promise<void> {
+  await withTenant(orgId, async (tx) => {
+    const [row] = await tx.select().from(connections).where(byId(orgId, connectionId)).for("update");
+    if (!row) throw new NotFoundError("Connection");
+    await tx.update(connections).set({ settings: { ...row.settings, askWhenSolved } }).where(byId(orgId, connectionId));
+    await audit(tx, orgId, null, { type: "user", id: userId }, "connection.asking_changed", { connectionId, askWhenSolved });
+  });
+}
+
 export async function disconnect(orgId: string, userId: string, connectionId: string): Promise<void> {
   // Renewed if it is too old, because the service must still accept it below.
   const token = await accessToken(orgId, connectionId).catch(() => null);

@@ -8,5 +8,6 @@ export function testEnv(database: string): Record<string, string> {
     env[key] = env[key].replace(/\/support$/, `/${database}`);
   // Never the real services: nothing listens here, so calls fail at once.
   return { ...env, POSTMARK_API_URL: "http://127.0.0.1:59999", GEMINI_API_KEY: "test", GOOGLE_GEMINI_BASE_URL: "http://127.0.0.1:9",
-    LINEAR_CLIENT_ID: "client", LINEAR_CLIENT_SECRET: "secret", LINEAR_WEBHOOK_SECRET: "webhook-secret" };
+    LINEAR_CLIENT_ID: "client", LINEAR_CLIENT_SECRET: "secret", LINEAR_WEBHOOK_SECRET: "webhook-secret",
+    ZENDESK_CLIENT_ID: "zd-client", ZENDESK_CLIENT_SECRET: "zd-secret" };
 }
