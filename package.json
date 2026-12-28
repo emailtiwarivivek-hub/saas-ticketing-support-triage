@@ -1,0 +1,61 @@
+{
+  "name": "support-desk",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -p 3100",
+    "build": "next build",
+    "start": "next start -p 3100",
+    "lint": "eslint",
+    "worker": "tsx --env-file=.env src/worker/index.ts",
+    "db:up": "docker compose up -d --wait",
+    "db:migrate": "tsx --env-file=.env src/db/migrate.ts",
+    "db:generate": "drizzle-kit generate",
+    "test": "vitest run",
+    "eval": "tsx --env-file=.env evals/run.ts",
+    "typecheck": "next typegen && tsc --noEmit",
+    "e2e": "next build && tsx e2e/prepare.ts && playwright test"
+  },
+  "dependencies": {
+    "@google/genai": "^3.12.0",
+    "better-auth": "1.7",
+    "drizzle-orm": "^0.45.4",
+    "html-to-text": "^10.0.1",
+    "next": "16.5.3",
+    "pg": "^8.23.1",
+    "pg-boss": "^12.43.0",
+    "postmark": "^5.1.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tsx": "^4.23.16",
+    "unpdf": "^3.1.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66",
+    "@tailwindcss/turbopack": "4.3.3",
+    "@types/html-to-text": "^9.0.4",
+    "@types/node": "^24.19.5",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "babel-plugin-react-compiler": "1.0.0",
+    "drizzle-kit": "^0.31.11",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.3",
+    "tailwindcss": "4.3.3",
+    "typescript": "^5",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "overrides": {
+    "html-to-text": {
+      "domutils": "^4.1.2"
+    },
+    "@esbuild-kit/core-utils": {
+      "esbuild": "^0.25.12"
+    }
+  }
+}

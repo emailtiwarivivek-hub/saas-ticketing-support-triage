@@ -1,0 +1,43 @@
+{
+  "FromName": "Dana Reyes",
+  "MessageStream": "inbound",
+  "From": "dana@x.com",
+  "FromFull": {
+    "Email": "dana@x.com",
+    "Name": "Dana Reyes",
+    "MailboxHash": ""
+  },
+  "To": "acme@inbound.localhost",
+  "ToFull": [
+    {
+      "Email": "acme@inbound.localhost",
+      "Name": "",
+      "MailboxHash": ""
+    }
+  ],
+  "Cc": "",
+  "CcFull": [],
+  "Bcc": "",
+  "BccFull": [],
+  "OriginalRecipient": "acme+REPLYTOKEN@inbound.localhost",
+  "Subject": "Automatic reply: Export fails",
+  "MessageID": "a4",
+  "ReplyTo": "",
+  "MailboxHash": "REPLYTOKEN",
+  "Date": "Mon, 4 Jan 2027 09:00:00 +0000",
+  "TextBody": "I am away until Monday.",
+  "HtmlBody": "",
+  "StrippedTextReply": "",
+  "Tag": "",
+  "Headers": [
+    {
+      "Name": "Message-ID",
+      "Value": "<ooo-1@x.com>"
+    },
+    {
+      "Name": "Auto-Submitted",
+      "Value": "auto-replied"
+    }
+  ],
+  "Attachments": []
+}

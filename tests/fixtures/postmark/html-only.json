@@ -1,0 +1,39 @@
+{
+  "FromName": "Dana Reyes",
+  "MessageStream": "inbound",
+  "From": "dana@x.com",
+  "FromFull": {
+    "Email": "dana@x.com",
+    "Name": "Dana Reyes",
+    "MailboxHash": ""
+  },
+  "To": "acme@inbound.localhost",
+  "ToFull": [
+    {
+      "Email": "acme@inbound.localhost",
+      "Name": "",
+      "MailboxHash": ""
+    }
+  ],
+  "Cc": "",
+  "CcFull": [],
+  "Bcc": "",
+  "BccFull": [],
+  "OriginalRecipient": "acme@inbound.localhost",
+  "Subject": "Export fails for large files",
+  "MessageID": "a2",
+  "ReplyTo": "",
+  "MailboxHash": "",
+  "Date": "Mon, 4 Jan 2027 09:00:00 +0000",
+  "TextBody": "",
+  "HtmlBody": "<html><head><style>p{color:red}</style></head><body><script>alert(1)</script><p>Hello <b>team</b>,</p><p>the export &amp; import fail.</p><img src=\"https://x.com/p.gif\"></body></html>",
+  "StrippedTextReply": "",
+  "Tag": "",
+  "Headers": [
+    {
+      "Name": "Message-ID",
+      "Value": "<html-1@x.com>"
+    }
+  ],
+  "Attachments": []
+}

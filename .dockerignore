@@ -1,0 +1,10 @@
+.git
+.env
+.claude
+.next
+.outbox
+node_modules
+test-results
+playwright-report
+evals/results
+*.tsbuildinfo

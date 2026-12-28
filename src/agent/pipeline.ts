@@ -1,0 +1,150 @@
+import { and, eq, isNull } from "drizzle-orm";
+import { ConnectionLostError, ServiceRejectedError, ServiceUnavailableError } from "../connectors/errors";
+import { getTracker, type ExternalIssue } from "../connectors/issue-tracker";
+import { PolicyError, propose } from "../core/actions";
+import { planAutoSend } from "../core/auto-send";
+import { candidateIssues, hasIssueOrProposal } from "../core/issues";
+import { matchIssue } from "./match-issue";
+import { escalationReasons } from "../core/escalation";
+import { applyTriage, lockTicket } from "../core/tickets";
+import { drafts, handoffBriefs, tickets, triageResults } from "../db/schema";
+import { withTenant, type Tx } from "../db/tenant";
+import { defaultPack } from "../packs/registry";
+import type { EscalationReason, Triage } from "../packs/types";
+import { checkDraft } from "./check";
+import { GeminiModelClient, ModelOutputError, ModelUnavailableError, type ModelClient } from "./client";
+import { loadTicket, type TicketContext } from "./context";
+import { writeBrief } from "./handoff";
+import { investigate, type Investigation } from "./investigate";
+import { triage } from "./triage";
+import { AGENT_VERSION } from "./version";
+
+type Job = { orgId: string; ticketId: string; messageId: string };
+/** Someone wrote, or the ticket was solved, while the agent was working. */
+class OutdatedError extends Error { override name = "OutdatedError"; }
+
+const gemini = new GeminiModelClient();
+
+/** Handles one customer message: sorts it, then saves a checked draft or a brief for a teammate. Whether a draft may go out by itself is decided in core/gate.ts. */
+export async function runAgent(job: Job, model: ModelClient = gemini): Promise<void> {
+  const { orgId, ticketId } = job;
+  const ticket = await withTenant(orgId, (tx) => current(tx, job));
+  if (!ticket || await withTenant(orgId, (tx) => isDone(tx, job))) return;
+  const client: ModelClient = {
+    async create(step, request, ctx) {
+      if (!await withTenant(orgId, (tx) => current(tx, job))) throw new OutdatedError();
+      return model.create(step, request, ctx);
+    },
+  };
+  try {
+    const { reasons, type } = await sort(client, job, ticket);
+    let found: Investigation | null = null;
+    if (!reasons.length) {
+      found = await orNull(investigate(client, defaultPack, ticket, type === "bug" ? await relateToIssue(client, job, ticket) : undefined));
+      if (found?.body && await draft(client, job, ticket, found, found.body)) return;
+    }
+    const brief = await orNull(writeBrief(client, ticket, reasons, found?.sources ?? []));
+    await save(job, async (tx) => {
+      if (brief) await tx.insert(handoffBriefs).values({ ...job, content: brief }).onConflictDoNothing();
+    });
+  } catch (e) {
+    if (e instanceof OutdatedError) return;
+    // The ticket stays in the inbox as usual. The job tries again later.
+    if (e instanceof ModelUnavailableError) await setAiState(orgId, ticketId, "unavailable");
+    throw e;
+  }
+}
+
+async function sort(client: ModelClient, job: Job, ticket: TicketContext): Promise<{ reasons: EscalationReason[]; type?: string }> {
+  const { orgId, ticketId, messageId } = job;
+  const [done] = await withTenant(orgId, (tx) => tx.select().from(triageResults)
+    .where(and(eq(triageResults.orgId, orgId), eq(triageResults.messageId, messageId))));
+  if (done?.result) return { reasons: done.escalationReasons as EscalationReason[], type: (done.result as Triage).type };
+
+  const text = [ticket.subject, ...ticket.messages.filter((m) => m.kind === "inbound" && !m.isAutomated).map((m) => m.text)].join("\n");
+  const decide = async (result: Triage | null, extra: EscalationReason[] = []) => {
+    const reasons = [...new Set([...escalationReasons({ text, triage: result, tier: ticket.tier, pack: defaultPack }), ...extra])];
+    await save(job, async (tx) => {
+      await applyTriage(tx, orgId, ticketId, { type: result?.type, priority: result?.priority, escalated: reasons.length > 0 }, new Date());
+      await tx.insert(triageResults).values({ ...job, result, escalationReasons: reasons }).onConflictDoUpdate({
+        target: [triageResults.orgId, triageResults.messageId],
+        set: { result, escalationReasons: reasons }, setWhere: isNull(triageResults.result),
+      });
+    }, false);
+    return { reasons, type: result?.type };
+  };
+  try {
+    return await decide(await triage(client, defaultPack, ticket));
+  } catch (e) {
+    if (e instanceof ModelOutputError) return decide(null, ["low_confidence"]);
+    if (e instanceof ModelUnavailableError) await decide(null);
+    throw e;
+  }
+}
+
+/** For a bug: proposes linking it to a known issue, or lets the agent propose a new one. Problems with the tracker never stop the draft. */
+async function relateToIssue(client: ModelClient, job: Job, ticket: TicketContext): Promise<{ tools: string[]; candidates?: ExternalIssue[] }> {
+  const none = { tools: [] }, { orgId, ticketId } = job;
+  if (await withTenant(orgId, (tx) => hasIssueOrProposal(tx, orgId, ticketId))) return none;
+  try {
+    const tracker = await getTracker(orgId);
+    if (!tracker) return none;
+    const text = [ticket.subject, ticket.messages.findLast((m) => m.kind === "inbound" && !m.isAutomated)?.text].join("\n");
+    const candidates = await candidateIssues(orgId, tracker, text);
+    const match = candidates.length ? await matchIssue(client, ticket, candidates) : null;
+    const issue = candidates.find((c) => c.externalId === match?.externalId);
+    if (!match || !issue) return { tools: ["propose_action"], candidates };
+    await save(job, (tx) => propose(tx, orgId, ticketId, "link_issue",
+      { externalId: issue.externalId, key: issue.key, title: issue.title }, match.reason, candidates), false);
+    return none;
+  } catch (e) {
+    if (e instanceof ServiceUnavailableError || e instanceof ServiceRejectedError || e instanceof ConnectionLostError
+      || e instanceof PolicyError || e instanceof ModelOutputError) return none;
+    throw e;
+  }
+}
+
+/** Saves the checked draft. Returns false when it could not be checked. */
+async function draft(client: ModelClient, job: Job, ticket: TicketContext, found: Investigation, body: string): Promise<boolean> {
+  // Old replies can be out of date, so they do not count as proof.
+  const checks = await orNull(checkDraft(client, ticket, body, found.sources.filter((s) => s.kind !== "similar")));
+  if (!checks) return false;
+  const label = new Map(found.sources.map((s) => [s.id, s.label]));
+  const citations = found.citations.map((c) => ({ ...c, label: label.get(c.chunkId) }));
+  await save(job, async (tx) => {
+    const { type } = await lockTicket(tx, job.orgId, job.ticketId);
+    const [saved] = await tx.insert(drafts).values({
+      ...job, body, citations, checks, status: checks.pass ? "ready" : "blocked", ticketType: type, agentVersion: AGENT_VERSION,
+    }).onConflictDoNothing().returning({ id: drafts.id });
+    if (saved) await planAutoSend(tx, job.orgId, saved.id, new Date());
+  });
+  return true;
+}
+
+/** Saves only if the ticket has not moved on. The lock makes a new message wait until this is saved. */
+const save = (job: Job, write: (tx: Tx) => Promise<unknown>, finished = true) => withTenant(job.orgId, async (tx) => {
+  await lockTicket(tx, job.orgId, job.ticketId);
+  if (!await current(tx, job)) throw new OutdatedError();
+  await write(tx);
+  if (finished) await tx.update(tickets).set({ aiState: null }).where(and(eq(tickets.orgId, job.orgId), eq(tickets.id, job.ticketId)));
+});
+
+const setAiState = (orgId: string, ticketId: string, aiState: "unavailable" | null) => withTenant(orgId, (tx) =>
+  tx.update(tickets).set({ aiState }).where(and(eq(tickets.orgId, orgId), eq(tickets.id, ticketId))));
+
+/** The ticket, if this message is still the last thing that happened in it. */
+async function current(tx: Tx, { orgId, ticketId, messageId }: Job): Promise<TicketContext | null> {
+  const ticket = await loadTicket(tx, orgId, ticketId);
+  if (!ticket || ticket.status === "solved") return null;
+  return ticket.messages.findLast((m) => !m.isAutomated)?.id === messageId ? ticket : null;
+}
+
+async function isDone(tx: Tx, { orgId, messageId }: Job): Promise<boolean> {
+  for (const table of [drafts, handoffBriefs])
+    if ((await tx.select({ id: table.id }).from(table).where(and(eq(table.orgId, orgId), eq(table.messageId, messageId)))).length) return true;
+  return false;
+}
+
+/** An unusable answer means a person takes over. Other problems still count as failures. */
+const orNull = <T>(work: Promise<T>): Promise<T | null> =>
+  work.catch((e) => { if (e instanceof ModelOutputError) return null; throw e; });

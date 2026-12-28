@@ -1,0 +1,12 @@
+import { readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
+
+/** The settings from .env.example, pointed at another database. Tests never read .env. */
+export function testEnv(database: string): Record<string, string> {
+  const env = parseEnv(readFileSync(".env.example", "utf8")) as Record<string, string>;
+  for (const key of ["OWNER_DATABASE_URL", "APP_DATABASE_URL", "SYSTEM_DATABASE_URL"])
+    env[key] = env[key].replace(/\/support$/, `/${database}`);
+  // Never the real model service: nothing listens here, so calls fail at once.
+  return { ...env, GEMINI_API_KEY: "test", GOOGLE_GEMINI_BASE_URL: "http://127.0.0.1:9",
+    LINEAR_CLIENT_ID: "client", LINEAR_CLIENT_SECRET: "secret", LINEAR_WEBHOOK_SECRET: "webhook-secret" };
+}

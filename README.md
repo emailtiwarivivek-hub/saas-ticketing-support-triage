@@ -1,0 +1,108 @@
+# Support desk
+
+A shared support inbox: customer emails become tickets, teammates answer from the inbox, and each organisation's data stays separate.
+An AI agent sorts each new message, looks up answers, and drafts a reply with sources. A person sends every reply, until a ticket type has earned automatic replies and an admin turns them on.
+The build order is in [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## Requirements
+
+Node 24 or later, Docker, and Google Chrome (for the browser tests).
+
+## First run
+
+```
+npm install
+cp .env.example .env
+npm run db:up
+npm run db:migrate
+npm run dev        # http://localhost:3100
+npm run worker     # in a second terminal: reads incoming mail and sends replies
+```
+
+With `EMAIL_MODE=file`, nothing is really sent. Every email, including the sign-up link, is a JSON file in `.outbox/`.
+
+`docker/init.sql` runs only when the database volume is first created.
+
+## The agent
+
+For each customer message, the worker:
+
+1. sorts the ticket (type, priority), and applies fixed rules for security, legal, outages, danger, VIPs and "I want a person";
+2. for those, writes a short brief for a teammate and stops;
+3. for the rest, searches the knowledge base, the customer's account and solved tickets, and drafts a reply;
+4. checks every claim in the draft against its sources in a separate call. An unsupported claim blocks the draft.
+
+It uses Google Gemini. Put a key from https://aistudio.google.com/apikey in `.env` as `GEMINI_API_KEY`.
+Without one, or while Gemini is overloaded, tickets work as usual and show "AI unavailable". The worker tries again for about an hour.
+
+Ticket text is sent to Google. **On the free tier, Google uses it to improve its products, so use the paid tier for real customers.**
+The free tier also allowed only 20 requests a day for `gemini-helium` on 2026-12-28. A drafted ticket takes about 5.
+Add help articles under Knowledge first: drafts state only what is written there. Tokens and cost per call are in `app.agent_runs`.
+Models and prices are in `src/agent/models.ts`.
+
+There is no screen yet for customer companies. To mark one as VIP, add a row to `app.accounts` with its email domain.
+Customers can also write through the public form at `/form/{organisation}`.
+
+## Settings
+
+| Variable | Meaning |
+|---|---|
+| `OWNER_DATABASE_URL` | Used by `db:migrate` only. Do not give it to the app or worker in production. |
+| `APP_DATABASE_URL` | Ticket data, limited to one organisation at a time by row-level security |
+| `SYSTEM_DATABASE_URL` | Logins and the job queue |
+| `APP_URL` | Public address of the app |
+| `BETTER_AUTH_SECRET` | At least 32 random characters: `openssl rand -base64 32` |
+| `INBOUND_DOMAIN` | Customers write to `{organisation}@INBOUND_DOMAIN` |
+| `SYSTEM_EMAIL_FROM` | Sender of sign-up and invitation emails |
+| `GEMINI_API_KEY`, `MODEL` | For the agent. A new model needs a price in `src/agent/models.ts`. |
+| `CREDENTIALS_KEYS` | Encrypts the access of connected services: `openssl rand -base64 32`. To change it, add the new key after a comma. |
+| `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET`, `LINEAR_WEBHOOK_SECRET` | Optional, see Linear below |
+| `EMAIL_MODE` | `file` or `postmark` |
+| `POSTMARK_SERVER_TOKEN` | Needed when `EMAIL_MODE=postmark` |
+| `POSTMARK_WEBHOOK_USER`, `POSTMARK_WEBHOOK_PASSWORD` | Protect the webhook; choose a long random password |
+
+To run it in production, see [docs/runbook.md](docs/runbook.md). Create the three database roles and the `pgboss` schema from `docker/init.sql` by hand, with real passwords.
+
+## Checks
+
+```
+npm test
+npm run typecheck
+npm run lint
+npm run e2e        # builds the app, then drives it in Chrome on ports 3101 to 3103
+```
+
+Tests empty the `support_test_*` and `support_e2e` databases. They never touch `support`, and never call the real Gemini API.
+
+## Postmark
+
+1. Verify `INBOUND_DOMAIN` as a sending domain (DKIM and Return-Path).
+2. Point the domain's MX record at Postmark and set it as the server's inbound domain.
+3. Set the inbound webhook to `https://USER:PASSWORD@your-app/api/webhooks/postmark`.
+4. Set `EMAIL_MODE=postmark` and the server token.
+5. Send one email from Gmail and one from Outlook, reply to both, and check that each conversation stays in one thread. Local tests cannot prove this.
+
+## Linear
+
+Optional. It links bug reports to one engineering issue and lists the affected customers under Fixes when that issue is completed.
+
+1. Create an app at https://linear.app/settings/api/applications/new with the callback URL `{APP_URL}/api/oauth/linear/callback`.
+2. Turn on webhooks for it, for Issues, with the URL `{APP_URL}/api/webhooks/linear`. Linear must be able to reach this address, so `localhost` does not work. Without webhooks, a daily check still finds completed issues.
+3. Put the client ID, client secret and webhook secret in `.env`, then restart the app and worker.
+4. An owner or admin connects under Connections and chooses the team for new issues.
+
+This has only been tested against a stand-in for Linear, not the real service.
+
+## Who sees AI drafts
+
+New organisations start with "Only compare": drafts are written but only admins see them, under Results. Turn on drafts for each ticket type under AI. A person sends every reply in both settings.
+
+## Automatic replies
+
+Off by default, and possible only for how-to questions and feature requests. An admin can turn them on for a type once 95% of its last 50 reviewed drafts were good and none had a serious mistake. That admin also needs two-step sign-in, under Security.
+Using, editing or discarding a draft counts as its review. Each automatic reply waits 2 minutes, can be stopped, says it was written by AI, and is sent once per ticket at most. The rules are in `src/core/gate.ts`.
+Automatic replies turn themselves off after a serious mistake, too many bad ones, or a change of model or prompts.
+
+## Spending limits
+
+Each organisation has a monthly limit for AI, $25 unless an admin changes it under AI, and $500 at most. One ticket can cost at most $1. At a limit, tickets continue without AI.

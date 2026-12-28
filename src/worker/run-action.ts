@@ -1,0 +1,44 @@
+import { ConnectionLostError, ServiceRejectedError } from "../connectors/errors";
+import { lockProposal, setProposalStatus } from "../core/actions";
+import { NotFoundError } from "../core/errors";
+import { withTenant } from "../db/tenant";
+import { findAction } from "../packs/actions";
+import type { Jobs } from "./queue";
+
+/** Runs one approved change. After an interruption it first looks for the earlier attempt's result. */
+export async function runAction({ orgId, proposalId }: Jobs["run-action"], lastAttempt: boolean): Promise<void> {
+  const work = await withTenant(orgId, async (tx) => {
+    const p = await lockProposal(tx, orgId, proposalId).catch((e) => { if (e instanceof NotFoundError) return null; throw e; });
+    if (!p || (p.status !== "approved" && p.status !== "running")) return null;
+    const action = findAction(p.action), ctx = { orgId, ticketId: p.ticketId };
+    if (!action) { await setProposalStatus(tx, p, "failed", { problem: "This action is no longer available." }); return null; }
+    const params = action.params.parse(p.params), interrupted = p.status === "running";
+    // An interrupted attempt may have worked already, so the rules cannot undo it now.
+    const policy = interrupted ? { allowed: true as const } : await action.policy({ tx, ...ctx }, params);
+    if (!policy.allowed) { await setProposalStatus(tx, p, "failed", { problem: policy.reason }); return null; }
+    await setProposalStatus(tx, p, "running");
+    return { p, action, params, ctx, interrupted };
+  });
+  if (!work) return;
+  const { p, action, params, ctx } = work;
+  const finish = (status: "done" | "failed" | "unknown", result: unknown) => withTenant(orgId, async (tx) => {
+    const now = await lockProposal(tx, orgId, p.id);
+    if (now.status !== "running") return;
+    if (status === "done") await action.complete(tx, ctx, result);
+    await setProposalStatus(tx, p, status, result);
+  });
+
+  let checking = work.interrupted, result: unknown;
+  try {
+    const existing = checking ? await action.findExisting(ctx, params, p.idempotencyKey) : null;
+    checking = false;
+    result = existing ?? await action.execute(ctx, params, p.idempotencyKey);
+  } catch (e) {
+    if (!checking && e instanceof ConnectionLostError) return finish("failed", { problem: "Linear needs to be connected again." });
+    if (!checking && e instanceof ServiceRejectedError) return finish("failed", { problem: "Linear did not accept this." });
+    // The request may have arrived even though no answer came back.
+    if (lastAttempt || e instanceof ConnectionLostError) await finish("unknown", null);
+    throw e;
+  }
+  await finish("done", result);
+}

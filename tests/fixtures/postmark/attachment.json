@@ -1,0 +1,47 @@
+{
+  "FromName": "Dana Reyes",
+  "MessageStream": "inbound",
+  "From": "dana@x.com",
+  "FromFull": {
+    "Email": "dana@x.com",
+    "Name": "Dana Reyes",
+    "MailboxHash": ""
+  },
+  "To": "acme@inbound.localhost",
+  "ToFull": [
+    {
+      "Email": "acme@inbound.localhost",
+      "Name": "",
+      "MailboxHash": ""
+    }
+  ],
+  "Cc": "",
+  "CcFull": [],
+  "Bcc": "",
+  "BccFull": [],
+  "OriginalRecipient": "acme@inbound.localhost",
+  "Subject": "Export fails for large files",
+  "MessageID": "a5",
+  "ReplyTo": "",
+  "MailboxHash": "",
+  "Date": "Mon, 4 Jan 2027 09:00:00 +0000",
+  "TextBody": "The export stops at 50,000 rows.\n\nDana",
+  "HtmlBody": "<p>The export stops at 50,000 rows.</p><p>Dana</p>",
+  "StrippedTextReply": "",
+  "Tag": "",
+  "Headers": [
+    {
+      "Name": "Message-ID",
+      "Value": "<att-1@x.com>"
+    }
+  ],
+  "Attachments": [
+    {
+      "Name": "report.csv",
+      "Content": "YSxiCjEsMgo=",
+      "ContentType": "text/csv",
+      "ContentLength": 8,
+      "ContentID": ""
+    }
+  ]
+}

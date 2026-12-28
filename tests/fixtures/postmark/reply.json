@@ -1,0 +1,47 @@
+{
+  "FromName": "Dana Reyes",
+  "MessageStream": "inbound",
+  "From": "dana@x.com",
+  "FromFull": {
+    "Email": "dana@x.com",
+    "Name": "Dana Reyes",
+    "MailboxHash": ""
+  },
+  "To": "acme@inbound.localhost",
+  "ToFull": [
+    {
+      "Email": "acme@inbound.localhost",
+      "Name": "",
+      "MailboxHash": ""
+    }
+  ],
+  "Cc": "",
+  "CcFull": [],
+  "Bcc": "",
+  "BccFull": [],
+  "OriginalRecipient": "acme+REPLYTOKEN@inbound.localhost",
+  "Subject": "Re: Export fails for large files",
+  "MessageID": "a1",
+  "ReplyTo": "",
+  "MailboxHash": "REPLYTOKEN",
+  "Date": "Mon, 4 Jan 2027 09:00:00 +0000",
+  "TextBody": "It still fails.\n\n> Thanks, can you try again?",
+  "HtmlBody": "",
+  "StrippedTextReply": "It still fails.",
+  "Tag": "",
+  "Headers": [
+    {
+      "Name": "Message-ID",
+      "Value": "<reply-1@x.com>"
+    },
+    {
+      "Name": "In-Reply-To",
+      "Value": "<ours@inbound.localhost>"
+    },
+    {
+      "Name": "References",
+      "Value": "<new-1@x.com> <ours@inbound.localhost>"
+    }
+  ],
+  "Attachments": []
+}

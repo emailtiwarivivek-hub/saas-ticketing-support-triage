@@ -1,0 +1,34 @@
+import { z } from "zod";
+
+const schema = z
+  .object({
+    APP_DATABASE_URL: z.url(),
+    SYSTEM_DATABASE_URL: z.url(),
+    APP_URL: z.url(),
+    BETTER_AUTH_SECRET: z.string().min(32),
+    INBOUND_DOMAIN: z.string().min(1).toLowerCase(),
+    SYSTEM_EMAIL_FROM: z.string().min(3),
+    EMAIL_MODE: z.enum(["file", "postmark"]),
+    POSTMARK_SERVER_TOKEN: z.string().optional(),
+    MODEL: z.string().min(1).default("gemini-helium"),
+    // Without it, tickets work and show "AI unavailable".
+    GEMINI_API_KEY: z.string().optional(),
+    // Base64 keys of 32 bytes for stored credentials, separated by commas. The last one encrypts; the others still decrypt.
+    CREDENTIALS_KEYS: z.string().optional().transform((s) => (s ? s.split(",").map((k) => Buffer.from(k, "base64")) : []))
+      .refine((keys) => keys.every((k) => k.length === 32), "each key must be 32 bytes in base64"),
+    // Changed only by the browser tests, which use a stand-in for Linear.
+    LINEAR_API_URL: z.url().default("https://api.linear.app"),
+    LINEAR_CLIENT_ID: z.string().optional(),
+    LINEAR_CLIENT_SECRET: z.string().optional(),
+    LINEAR_WEBHOOK_SECRET: z.string().optional(),
+    POSTMARK_WEBHOOK_USER: z.string().min(1),
+    POSTMARK_WEBHOOK_PASSWORD: z.string().min(16),
+  })
+  .refine((e) => e.EMAIL_MODE === "file" || e.POSTMARK_SERVER_TOKEN, {
+    message: "POSTMARK_SERVER_TOKEN is required when EMAIL_MODE=postmark",
+  })
+  .refine((e) => !e.LINEAR_CLIENT_ID || (e.LINEAR_CLIENT_SECRET && e.LINEAR_WEBHOOK_SECRET && e.CREDENTIALS_KEYS.length), {
+    message: "LINEAR_CLIENT_ID also needs LINEAR_CLIENT_SECRET, LINEAR_WEBHOOK_SECRET and CREDENTIALS_KEYS",
+  });
+
+export const env = schema.parse(process.env);

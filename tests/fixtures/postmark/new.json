@@ -1,0 +1,43 @@
+{
+  "FromName": "Dana Reyes",
+  "MessageStream": "inbound",
+  "From": "dana@x.com",
+  "FromFull": {
+    "Email": "dana@x.com",
+    "Name": "Dana Reyes",
+    "MailboxHash": ""
+  },
+  "To": "acme@inbound.localhost",
+  "ToFull": [
+    {
+      "Email": "acme@inbound.localhost",
+      "Name": "",
+      "MailboxHash": ""
+    }
+  ],
+  "Cc": "",
+  "CcFull": [],
+  "Bcc": "",
+  "BccFull": [],
+  "OriginalRecipient": "acme@inbound.localhost",
+  "Subject": "Export fails for large files",
+  "MessageID": "73e6d360-66eb-11e1-8e72-a8904824019b",
+  "ReplyTo": "",
+  "MailboxHash": "",
+  "Date": "Mon, 4 Jan 2027 09:00:00 +0000",
+  "TextBody": "The export stops at 50,000 rows.\n\nDana",
+  "HtmlBody": "<p>The export stops at 50,000 rows.</p><p>Dana</p>",
+  "StrippedTextReply": "",
+  "Tag": "",
+  "Headers": [
+    {
+      "Name": "X-Spam-Status",
+      "Value": "No"
+    },
+    {
+      "Name": "Message-ID",
+      "Value": "<new-1@x.com>"
+    }
+  ],
+  "Attachments": []
+}
