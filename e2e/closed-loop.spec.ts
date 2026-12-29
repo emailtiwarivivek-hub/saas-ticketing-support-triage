@@ -80,7 +80,7 @@ test("three reports of one bug become one issue, and each customer's answer is c
   await page.goto("/results");
   const count = (name: string) => page.getByRole("row", { name: new RegExp(`^${name}`) }).getByRole("cell");
   await eventually(page, () => expect(count("No answer from the customer")).toHaveText("1", { timeout: 1000 }));
-  await expect(count("Customer confirmed")).toHaveText("1");
+  await expect(count("Confirmed by the customer")).toHaveText("1");
   await expect(count("Came back")).toHaveText("1");
   await expect(page.getByText("33%").first()).toBeVisible();
   await shot(page, "results");

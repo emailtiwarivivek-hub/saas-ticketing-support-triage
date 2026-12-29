@@ -44,6 +44,10 @@ export const schema = z
     ZENDESK_MARKETPLACE_NAME: z.string().optional(),
     ZENDESK_MARKETPLACE_ORG_ID: z.string().optional(),
     ZENDESK_MARKETPLACE_APP_ID: z.string().optional(),
+    // Changed only by tests, which use a stand-in for Shopify.
+    SHOPIFY_API_URL: z.string().default("https://{shop}"),
+    SHOPIFY_CLIENT_ID: z.string().optional(),
+    SHOPIFY_CLIENT_SECRET: z.string().optional(),
     POSTMARK_WEBHOOK_USER: z.string().min(1),
     POSTMARK_WEBHOOK_PASSWORD: z.string().min(16),
   })
@@ -58,6 +62,9 @@ export const schema = z
   })
   .refine((e) => !e.ZENDESK_CLIENT_ID || (e.ZENDESK_CLIENT_SECRET && e.CREDENTIALS_KEYS.length), {
     message: "ZENDESK_CLIENT_ID also needs ZENDESK_CLIENT_SECRET and CREDENTIALS_KEYS",
+  })
+  .refine((e) => !e.SHOPIFY_CLIENT_ID || (e.SHOPIFY_CLIENT_SECRET && e.CREDENTIALS_KEYS.length), {
+    message: "SHOPIFY_CLIENT_ID also needs SHOPIFY_CLIENT_SECRET and CREDENTIALS_KEYS",
   })
   // The values in .env.example are public, so anyone could sign in or read stored credentials with them.
   .refine((e) => ["localhost", "127.0.0.1"].includes(new URL(e.APP_URL).hostname)

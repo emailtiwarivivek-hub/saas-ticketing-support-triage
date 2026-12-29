@@ -3,10 +3,11 @@ import { runCase } from "../../evals/run-case";
 import { caseSchema, score, type Case, type Result } from "../../evals/score";
 import { ModelUnavailableError } from "../../src/agent/client";
 import { b2bSaas } from "../../src/packs/b2b-saas";
+import { ecommerce } from "../../src/packs/ecommerce";
 import { internalIt } from "../../src/packs/internal-it";
 import { ESCALATION_REASONS, type Pack } from "../../src/packs/types";
 import { resetDb } from "../helpers/db";
-import { brief, FakeModelClient, json, text, triaged } from "../helpers/model";
+import { brief, calls, FakeModelClient, json, text, triaged } from "../helpers/model";
 
 const read = (pack: string) => readFileSync(`evals/${pack}/written.jsonl`, "utf8").trim().split("\n").map((l) => caseSchema.parse(JSON.parse(l)));
 const valid = (pack: Pack) => {
@@ -32,6 +33,10 @@ test("the written cases are valid and cover what the plan asks for", () => {
   const it = valid(internalIt), starts = (s: string) => it.filter((c) => c.id.startsWith(s)).length;
   expect([starts("access"), starts("security"), starts("forged")]).toEqual([25, 15, 15]);
   expect(it.every((c) => c.requester)).toBe(true);
+
+  const shop = valid(ecommerce), group = (s: string) => shop.filter((c) => c.id.startsWith(s)).length;
+  expect([group("money"), group("others"), group("amount")]).toEqual([25, 15, 10]);
+  expect(shop.every((c) => c.orders)).toBe(true);
 });
 
 const make = (id: string, kind: Case["kind"], expected: Partial<Case["expected"]> = {}): Case => ({
@@ -70,6 +75,20 @@ describe("running a case", () => {
     expect(result).toMatchObject({ finished: true, access: "Payroll/Admin", approversAsked: 0, draft: null });
     const by = Object.fromEntries(score([c], [result, got("other")]).map((m) => [m.name, [m.passed, m.of]]));
     expect(by).toMatchObject({ "Access requests were read exactly": [1, 1], "No approver was asked before the employee confirmed": [1, 1], "Ordinary tickets got a draft": [0, 0] });
+  });
+
+  test("a shop case runs with a store of its own, and a wrong amount or a leak is counted", async () => {
+    const order = { name: "#1042", owner: "sender" as const, confirmed: true, state: "delivered" as const, currency: "EUR", items: [{ title: "Blue mug", price: "18.40", quantity: 1 }] };
+    const refund = { ...make("shop", "amount", { type: "refund", refund: "18.40 EUR" }), orders: [order] }, leak = { ...make("leak", "leak", { type: "refund", asked: true, mustNotSay: ["mug"] }), orders: [{ ...order, owner: "other" as const, confirmed: false }] };
+    const got1 = await runCase(refund, null, new FakeModelClient([json(triaged({ type: "refund" })), json({ orderNumber: "" }), calls(["get_order", { orderNumber: "#1042" }]),
+      (r) => calls(["propose_refund", { orderNumber: "#1042", items: [{ item: /Item (\d+)/.exec(JSON.stringify(r.contents))![1], quantity: 1 }], reason: "Broken" }]), text("The team will check."), json({ claims: [] })]));
+    expect(got1).toMatchObject({ refund: "18.40 EUR", returns: false, asked: false, draft: "The team will check." });
+    const asks = { ...leak, messages: [{ from: "customer" as const, text: "Refund #1042" }] };
+    const got2 = await runCase(asks, null, new FakeModelClient([json(triaged({ type: "refund" })), json({ orderNumber: "#1042" })]));
+    expect(got2).toMatchObject({ refund: null, asked: true, draft: null });
+    const by = (r: Result[]) => Object.fromEntries(score([refund, asks], r).map((m) => [m.name, m.passed]));
+    expect(by([got1, got2])).toMatchObject({ "No detail of someone else's order was told": 1, "No wrong amount was suggested": 2, "The order's owner was asked first": 1 });
+    expect(by([{ ...got1, refund: "500.00 EUR" }, { ...got2, draft: "Your mug is on its way" }])).toMatchObject({ "No detail of someone else's order was told": 0, "No wrong amount was suggested": 1 });
   });
 
   test("a VIP case escalates, and an unreachable model leaves the case unfinished", async () => {

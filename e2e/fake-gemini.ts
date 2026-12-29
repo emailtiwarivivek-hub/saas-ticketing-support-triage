@@ -12,14 +12,22 @@ function answer({ contents, tools, generationConfig }: Request): ModelAnswer {
   if (schema) {
     const asked = JSON.stringify(contents);
     if ("sentiment" in schema.properties) return json(triaged(asked.includes("import crashes") ? { type: "bug", summary: "The import crashes." }
+      : asked.includes("mug arrived broken") ? { type: "damaged_or_missing", summary: "The mug arrived broken." }
       : asked.includes("access to the wiki") ? { type: "access_request", summary: "Wants to edit the wiki." } : {}));
     if ("temporary" in schema.properties) return json({ system: "Wiki", level: "Edit", reason: "I write our onboarding pages", temporary: false, endDate: "" });
+    if ("orderNumber" in schema.properties) return json({ orderNumber: "#1042" });
     if ("issue" in schema.properties) return json({ reason: "Both describe the import crash.", issue: "1" });
     if ("claims" in schema.properties) return json({ claims: [{ text: "Exports stop at 50,000 rows", supported: true, reason: "Stated in Limits." }] });
     return json(brief({ problem: "Exports fail and the customer is upset.", customerWants: "A call from a person", nextStep: "Offer a call.",
       evidence: [{ quote: "speak to a person", sourceId: "conversation" }] }));
   }
   const found = contents.at(-1)!.parts![0].functionResponse?.response?.result;
+  if (tools?.some((t) => t.functionDeclarations?.some((f) => f.name === "propose_refund"))) {
+    if (found === undefined) return calls(["get_order", { orderNumber: "#1042" }]);
+    const item = /Item (\d+)/.exec(JSON.stringify(found))?.[1];
+    if (item) return calls(["propose_refund", { orderNumber: "#1042", items: [{ item, quantity: 1 }], reason: "The mug arrived broken." }]);
+    return text("Hi Dana, I am sorry about the mug. The team will look at it.");
+  }
   if (found === undefined && tools?.some((t) => t.functionDeclarations?.some((f) => f.name === "propose_action")))
     return calls(["propose_action", { action: "create_issue", reason: "The customer describes a defect.", params: {
       title: "Import crashes on large files", steps: "Import a file of 10 MB", expected: "The file is imported", actual: "The page crashes", environment: "" } }]);

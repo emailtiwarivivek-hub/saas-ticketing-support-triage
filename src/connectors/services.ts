@@ -2,6 +2,7 @@ import type { ConnectionSettings, Provider } from "../db/schema";
 import type { Credentials } from "./credentials";
 import * as jira from "./jira/oauth";
 import * as linear from "./linear/oauth";
+import * as shopify from "./shopify/oauth";
 import * as zendesk from "./zendesk/oauth";
 
 /** What connections.ts needs from each service. `account` is the connection's external_org_id. */
@@ -19,6 +20,7 @@ export const SERVICES: Partial<Record<Provider, Service>> = {
   linear: { label: "Linear", lost: "Tickets still work, but issues are not created or updated", refresh: linear.refresh, revoke: linear.revoke },
   jira: { label: "Jira", lost: "Tickets still work, but issues are not created or updated", refresh: jira.refresh, revoke: jira.revoke },
   zendesk: { label: "Zendesk", lost: "Its tickets are not updated here, and replies to them are not sent", refresh: zendesk.refresh, revoke: zendesk.revoke },
+  shopify: { label: "Shopify", lost: "Orders cannot be looked up, and refunds and returns do not work", refresh: shopify.refresh, revoke: shopify.revoke },
 };
 
 export function serviceFor(provider: Provider): Service {

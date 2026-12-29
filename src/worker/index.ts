@@ -18,6 +18,7 @@ import { processInbound } from "./process-inbound";
 import { QUEUES, type Jobs } from "./queue";
 import { reconcile } from "./reconcile";
 import { sendReply } from "./send-reply";
+import { alertSpike, checkRefund, handlePrivacy, sendOrderMail } from "./shop";
 import { syncTicket } from "./sync-ticket";
 import { writeBack } from "./write-back";
 import { checkSla } from "./sla-check";
@@ -64,6 +65,10 @@ async function main() {
   await handle("access-mail", (job) => sendAccessMail(job, getMailer(), new Date()));
   await handle("access-check", () => checkAllAccess(new Date()));
   await boss.schedule("access-check", "*/15 * * * *");
+  await handle("order-mail", (job) => sendOrderMail(job, getMailer()));
+  await handle("check-refund", (job) => checkRefund(job, new Date()));
+  await handle("shop-privacy", (job) => handlePrivacy(job, getMailer()));
+  await handle("spike-alert", (job) => alertSpike(job, getMailer()));
   await handle("sla-check", (job) => checkSla(job, new Date()));
   console.log("Worker started.");
 }

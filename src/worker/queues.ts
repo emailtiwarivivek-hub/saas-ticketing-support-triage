@@ -29,6 +29,11 @@ export type Jobs = {
   /** Emails about access: `id` is an approval, or for "it" the access request. */
   "access-mail": { orgId: string; kind: "approve" | "remind" | "code" | "it"; id: string };
   "access-check": Record<string, never>;
+  /** Asks the owner of an order whether they wrote to us. `id` is a ticket_orders row. */
+  "order-mail": { orgId: string; id: string };
+  "check-refund": { orgId: string; proposalId: string };
+  "shop-privacy": { orgId: string; eventId: string };
+  "spike-alert": { orgId: string; type: string; tickets: number };
   "sla-check": { orgId: string; ticketId: string; kind: "first_response" | "resolution" };
 };
 
@@ -56,5 +61,9 @@ export const QUEUES: Record<keyof Jobs, QueueOptions> = {
   // A code is of no use after ten minutes.
   "access-mail": { retryLimit: 5, retryDelay: 15, retryBackoff: true },
   "access-check": { retryLimit: 2, retryDelay: 60, expireInSeconds: 1800 },
+  "order-mail": { retryLimit: 5, retryDelay: 15, retryBackoff: true },
+  "check-refund": { retryLimit: 8, retryDelay: 60, retryBackoff: true },
+  "shop-privacy": { retryLimit: 8, retryDelay: 60, retryBackoff: true },
+  "spike-alert": { retryLimit: 5, retryDelay: 30, retryBackoff: true },
   "sla-check": { retryLimit: 5, retryDelay: 30, retryBackoff: true },
 };

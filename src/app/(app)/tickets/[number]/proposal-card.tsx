@@ -29,7 +29,7 @@ export function ProposalCard({ proposal: p }: { proposal: TicketDetail["proposal
       {p.status === "proposed" && (
         <>
           <div className="flex flex-wrap gap-2">
-            <button className="button" disabled={busy} onClick={decide("approve")}>Approve</button>
+            <button className="button" disabled={busy} onClick={decide("approve")}>{p.approve ?? "Approve"}</button>
             <button className="button-quiet" disabled={busy} onClick={decide("reject")}>Reject</button>
           </div>
           {p.candidates.length > 0 && (

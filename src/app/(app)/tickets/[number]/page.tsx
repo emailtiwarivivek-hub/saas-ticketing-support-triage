@@ -16,6 +16,10 @@ import { ReplyForm } from "./reply-form";
 
 const DELIVERY = { none: "", queued: "Waiting to send", sending: "Sending", sent: "Sent", failed: "", unknown: "" };
 
+const ORDER = {
+  confirmed: "The shopper confirmed that it is theirs.", asked: "We sent a link to the address on the order. Nobody has confirmed it yet. Do not share anything about it.",
+  denied: "The owner of this order says that they did not write this. Do not share anything about it.",
+};
 const RESOLUTION = {
   awaiting: "Solved. We asked the customer to confirm.", confirmed: "Solved, and the customer confirmed it.",
   unconfirmed: "Solved, but the customer has not confirmed it.", reopened: "Was solved, then came back.",
@@ -64,6 +68,9 @@ export default async function Ticket({ params }: PageProps<"/tickets/[number]">)
         {ticket.resolution && <p>{ticket.resolution === "awaiting" && inZendesk ? "Solved. The customer has not confirmed it yet." : RESOLUTION[ticket.resolution]}</p>}
         {ticket.issues.map((i) => (
           <p key={i.id}>Linked to <a className="link" href={i.url} target="_blank" rel="noreferrer">{i.key} {i.title}</a> ({i.state})</p>
+        ))}
+        {ticket.orders.map((o) => (
+          <p key={o.name} className={o.state === "denied" ? "error" : ""}>Order {o.name}. {o.exists ? ORDER[o.state] : "The store has no order with this number. The shopper was not told so."}{o.problem && ` ${o.problem}`}</p>
         ))}
         {ticket.aiState && <p role="status">AI unavailable. This ticket will not get a suggested reply for now.</p>}
       </header>

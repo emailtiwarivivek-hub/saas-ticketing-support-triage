@@ -11,6 +11,7 @@ import { showEmail } from "./mirror";
 import { openProposals } from "./actions";
 import { requesterOf } from "./requester";
 import { latestResolution } from "./resolution";
+import { listTicketOrders } from "./shopper";
 import type { Priority, Status } from "./types";
 
 export type TicketRow = {
@@ -93,6 +94,8 @@ export async function getTicket(tx: Tx, orgId: string, number: number) {
     ...row.ticket, resolution: resolution?.state ?? null, contact: { ...row.contact, email: showEmail(row.contact.email) },
     zendeskUrl: row.zendesk && row.ticket.externalId ? `https://${row.zendesk}.zendesk.com/agent/tickets/${row.ticket.externalId}` : null,
     access: await accessFor(tx, orgId, row.ticket.id), requester: await requesterOf(tx, orgId, row.ticket.id),
+    orders: (await listTicketOrders(tx, orgId, row.ticket.id)).map((o) => ({ name: o.orderName, exists: o.externalOrderId !== null, problem: o.problem,
+      state: o.verifiedBy ? "confirmed" as const : o.deniedAt ? "denied" as const : "asked" as const })),
     proposals, issues: linked,
     // In shadow mode drafts are only for the comparison page.
     draft: draft && await getMode(tx, orgId, row.ticket.type) !== "shadow" ? draft : null, brief: brief?.content ?? null, escalationReasons: (triage?.reasons ?? []) as EscalationReason[],

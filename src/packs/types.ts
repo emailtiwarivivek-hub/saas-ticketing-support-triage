@@ -13,6 +13,8 @@ export const REASON_LABELS: Record<EscalationReason, string> = {
 export type TicketType = { key: string; label: string; description: string; canAutoSend: boolean; escalate?: EscalationReason;
   /** Only for someone whose identity is certain. Needs `directory`. */
   identity?: true;
+  /** Which order it is about must be known. "change": only its confirmed owner may ask for it. */
+  order?: "look" | "change";
   /** A fixed text that an employee gets at once. Not written by AI. */
   notice?: string };
 
@@ -36,6 +38,8 @@ export interface Pack {
   tools: string[];
   /** Changes that may be proposed. A person approves each one. */
   actions: string[];
+  /** Ticket types where a sudden rise often has one cause. */
+  spikes?: string[];
 }
 
 export type Triage = {

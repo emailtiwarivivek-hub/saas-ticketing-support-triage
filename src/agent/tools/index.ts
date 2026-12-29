@@ -3,9 +3,11 @@ import { z } from "zod";
 import { jsonSchema } from "../client";
 import { findSimilarTickets } from "./find-similar";
 import { getAccount } from "./get-account";
+import { getOrder } from "./get-order";
 import type { ExternalIssue } from "../../connectors/issue-tracker";
 import { listSystemsTool } from "./list-systems";
 import { proposeAction } from "./propose-action";
+import { proposeRefundTool, proposeReturnTool } from "./propose-order-change";
 import { searchKnowledgeTool } from "./search-knowledge";
 
 /** Always built by the server, never from anything the model wrote. */
@@ -21,7 +23,7 @@ export type AgentTool<I> = {
   name: string; description: string; input: z.ZodType<I>; run(scope: ToolScope, input: I): Promise<ToolResult>;
 };
 
-const TOOLS = [searchKnowledgeTool, getAccount, findSimilarTickets, listSystemsTool, proposeAction] as AgentTool<unknown>[];
+const TOOLS = [searchKnowledgeTool, getAccount, findSimilarTickets, listSystemsTool, proposeAction, getOrder, proposeRefundTool, proposeReturnTool] as AgentTool<unknown>[];
 const allowed = (names: string[]) => TOOLS.filter((t) => names.includes(t.name));
 
 export const toolDefinitions = (names: string[]): FunctionDeclaration[] => allowed(names).map((t) =>

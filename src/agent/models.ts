@@ -1,7 +1,7 @@
 import { ThinkingLevel } from "@google/genai";
 import { env } from "../env";
 
-export type Step = "triage" | "investigate" | "check" | "handoff" | "match" | "thanks" | "access";
+export type Step = "triage" | "investigate" | "check" | "handoff" | "match" | "thanks" | "access" | "order";
 type Price = { input: number; cacheRead: number; output: number };
 
 /** US dollars per million tokens on the paid tier, checked 2026-12-28: https://ai.google.dev/gemini-api/docs/pricing */
@@ -15,5 +15,5 @@ if (!PRICES[MODEL]) throw new Error(`MODEL=${MODEL} has no price. Add it to src/
 
 export const THINKING: Record<Step, ThinkingLevel> = {
   triage: ThinkingLevel.LOW, investigate: ThinkingLevel.MEDIUM, check: ThinkingLevel.MEDIUM, handoff: ThinkingLevel.LOW,
-  match: ThinkingLevel.LOW, thanks: ThinkingLevel.LOW, access: ThinkingLevel.LOW,
+  match: ThinkingLevel.LOW, thanks: ThinkingLevel.LOW, access: ThinkingLevel.LOW, order: ThinkingLevel.LOW,
 };

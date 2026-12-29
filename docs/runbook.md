@@ -22,7 +22,7 @@ You need a Render account, a Postmark server and an email domain. Costs start as
 2. In Render: New, Blueprint, choose this repository. It asks for:
    - `APP_URL`: the address people will use, such as `https://desk.example.com`
    - `INBOUND_DOMAIN`, `SYSTEM_EMAIL_FROM` and `POSTMARK_SERVER_TOKEN`: see "Postmark" in the README
-   - `GEMINI_API_KEY` and the `LINEAR_` and `ZENDESK_` values: leave empty to start without them
+   - `GEMINI_API_KEY` and the `LINEAR_`, `JIRA_`, `ZENDESK_` and `SHOPIFY_` values: leave empty to start without them
    
    Render makes all other passwords itself.
 3. The first start of the app and worker fails, because the database is still empty. Open `support-desk-release` and choose "Trigger Run". Its log ends with "Database is up to date."
@@ -104,6 +104,15 @@ Do nothing at first: each ticket is tried again for about an hour. Tell teams th
 - **A request waits for nobody:** its ticket says why, for example that the manager has left. IT chooses another approver there.
 - **A wrong person approved:** ask for the access again on the ticket. That voids the earlier approvals. Access that was already set up must be removed by IT.
 
+## Refunds (online shops)
+
+- **"unknown":** the connection broke while paying, and Shopify could not be asked afterwards. Look at the order in Shopify. Our refund has a note that starts with "Support desk". On the ticket, "Check again" is safe: it uses the same key, so Shopify does not pay twice. Choose "Dismiss" once you know the result.
+- **Compare with Shopify:** refunds made here are `app.action_proposals` with `action = 'propose_refund'` and `status = 'done'`. The amount is in `params->'quote'->'total'` and Shopify's refund ID in `result`. Compare daily for the first two weeks of a new shop.
+- **Stop all refunds of one shop:** an admin sets the limits to 0 under Returns and refunds. Refunds that wait for approval are then refused too.
+- **Pending refunds** are checked again after an hour, then every 6 hours. After 14 days a person must look.
+- **A shopper asks Shopify for their data:** admins get an email with a download link. They must answer within 30 days.
+- **API version:** `API_VERSION` in `src/connectors/shopify/api.ts` works until October 2027. Shopify releases a new one every quarter. Read its changelog for orders, refunds and returns, change the version, and run a refund and a return in a test store. From 2027-01, returns can also carry an idempotency key.
+
 ## Changing keys
 
 | Key | How | Effect |
@@ -113,6 +122,7 @@ Do nothing at first: each ticket is tried again for about an hour. Tell teams th
 | `CREDENTIALS_KEYS` | Add the new key after a comma, keep the old ones | None. An old key that leaked still opens old rows, so those organisations must also connect again. |
 | `LINEAR_CLIENT_SECRET`, `LINEAR_WEBHOOK_SECRET` | Change in Linear, then here | Webhooks fail until both match. The daily check catches up. |
 | `JIRA_CLIENT_SECRET` | Change at Atlassian, then here, then restart both | Webhooks and connections fail until both match. The daily check catches up. |
+| `SHOPIFY_CLIENT_SECRET` | Change at Shopify, then here, then restart both | Webhooks and connections fail until both match. Shopify sends webhooks again for some hours. |
 | `ZENDESK_CLIENT_SECRET` | Change in Zendesk, then here, then restart both | Connections cannot renew their access until both match. If that takes too long, admins must connect again. |
 | `POSTMARK_WEBHOOK_PASSWORD` | Change here, then in Postmark's webhook address | Postmark sends again what was refused |
 | `POSTMARK_SERVER_TOKEN`, `GEMINI_API_KEY` | Make a new one, replace, restart, delete the old one | None |

@@ -37,6 +37,8 @@ export default async function Connections({ searchParams }: PageProps<"/settings
             {!now && !ready && <p>{label} is not set up on this server yet. The README explains how.</p>}
             {!now && ready && (canManage ? <ConnectForm provider={provider} label={`Connect ${label}`} account={account} /> : <p>Not connected. An admin can connect it.</p>)}
             {now && <p>{now.status === "active" ? "Connected to" : "Access was lost to"} <strong>{workspace}</strong>.</p>}
+            {now?.settings.needsDataApproval && <p role="alert" className="error">Shopify has not approved this app for customer details yet, so orders cannot be matched to shoppers. Whoever runs this server must request “protected customer data” access in Shopify. Then connect the store again.</p>}
+            {now?.settings.needsDataApproval && now.status === "active" && canManage && ready && <ConnectForm provider={provider} label="Connect again" account={account} />}
             {now?.status === "needs_attention" && (
               <div role="alert" className="space-y-3">
                 <p className="error">{label} no longer accepts our access. {lost}.</p>

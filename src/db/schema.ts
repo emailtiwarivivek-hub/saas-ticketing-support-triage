@@ -283,6 +283,8 @@ export type ConnectionSettings = {
   cloudId?: string;
   /** Zendesk: earlier comments are history, which the agent does not answer. */
   startedAt?: string;
+  /** Shopify: it has not approved our app for customer details yet. */
+  needsDataApproval?: boolean;
 };
 
 export const webhookEvents = app.table("webhook_events", {
@@ -309,6 +311,8 @@ export const actionProposals = app.table("action_proposals", {
   status: text("status").$type<ProposalStatus>().notNull().default("proposed"),
   idempotencyKey: uuid("idempotency_key").notNull().unique().defaultRandom(),
   decidedBy: text("decided_by"),
+  // When it was first carried out. Limits per day count from here.
+  startedAt: time("started_at"),
   result: jsonb("result"),
 }, (t) => [
   index().on(t.orgId, t.ticketId),
@@ -482,6 +486,43 @@ export const confirmations = app.table("confirmations", {
   foreignKey({ columns: [t.orgId, t.ticketId], foreignColumns: [tickets.orgId, tickets.id] }),
   foreignKey({ columns: [t.orgId, t.requestMessageId], foreignColumns: [messages.orgId, messages.id] }),
 ]);
+
+/** Which orders a ticket is about, and whether the shopper proved that they are theirs. Holds no name or address. */
+export const ticketOrders = app.table("ticket_orders", {
+  ...base(),
+  ticketId: uuid("ticket_id").notNull(),
+  connectionId: uuid("connection_id").notNull(),
+  // Null when the store has no such order. The shopper is never told.
+  externalOrderId: text("external_order_id"),
+  orderName: text("order_name").notNull(),
+  verifiedBy: text("verified_by").$type<"link">(),
+  verifiedAt: time("verified_at"),
+  // The owner of the order said that someone else asked.
+  deniedAt: time("denied_at"),
+  // Why no refund or return was suggested. Shown to teammates.
+  problem: text("problem"),
+}, (t) => [
+  unique().on(t.orgId, t.ticketId, t.orderName), index().on(t.orgId, t.externalOrderId),
+  foreignKey({ columns: [t.orgId, t.ticketId], foreignColumns: [tickets.orgId, tickets.id] }),
+  foreignKey({ columns: [t.orgId, t.connectionId], foreignColumns: [connections.orgId, connections.id] }),
+]);
+
+/** The most that may be refunded with one approval each, per currency. No row means nothing. */
+export const refundLimits = app.table("refund_limits", {
+  ...base(),
+  currency: text("currency").notNull(),
+  perRefund: numeric("per_refund").notNull().default("0"),
+  perDay: numeric("per_day").notNull().default("0"),
+  maxOrderAgeDays: integer("max_order_age_days").notNull(),
+}, (t) => [unique().on(t.orgId, t.currency)]);
+
+export const returnPolicies = app.table("return_policies", {
+  ...base(),
+  windowDays: integer("window_days").notNull(),
+  conditions: text("conditions").notNull().default(""),
+  excludedTags: text("excluded_tags").array().notNull().default(sql`'{}'::text[]`),
+  returnShippingPaidBy: text("return_shipping_paid_by").$type<"store" | "customer">().notNull(),
+}, (t) => [unique().on(t.orgId)]);
 
 export type Mode = "shadow" | "approve" | "auto";
 

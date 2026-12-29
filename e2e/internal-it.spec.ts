@@ -92,7 +92,7 @@ test("access is confirmed by the employee, approved by the manager, set up by IT
   await visitor.getByRole("button", { name: "Yes, it is solved" }).click();
   await expect(visitor.getByRole("status")).toContainText("We are glad it is solved");
   await page.goto("/results");
-  await expect(page.getByRole("row", { name: /^Customer confirmed/ }).getByRole("cell")).toHaveText("1");
+  await expect(page.getByRole("row", { name: /^Confirmed by the customer/ }).getByRole("cell")).toHaveText("1");
 
   // Refused: Eve hears it politely, and only IT sees the comment.
   await ask(2);

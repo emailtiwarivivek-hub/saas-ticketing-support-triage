@@ -44,7 +44,7 @@ export default async function Results({ searchParams }: PageProps<"/results">) {
       {empty ? <p>No tickets in this period yet. Results appear here once customers write and tickets are solved.</p> : (
         <>
           <section className="space-y-2">
-            <h2 className="text-lg font-semibold">Confirmed by the customer</h2>
+            <h2 className="text-lg font-semibold">Confirmed solved</h2>
             {m.confirmedRate === null
               ? <p>No result yet. A solved ticket counts once the customer answers, or after 7 days without an answer.</p>
               : <p><strong className="text-3xl">{percent(m.confirmedRate)}</strong><br />{m.counts.confirmed} of {m.settled} settled tickets. {percent(m.reopenRate!)} came back.</p>}

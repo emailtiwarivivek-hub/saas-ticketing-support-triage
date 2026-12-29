@@ -1,6 +1,7 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { ConnectionLostError, ServiceRejectedError, ServiceUnavailableError } from "../connectors/errors";
 import { getTracker, type ExternalIssue } from "../connectors/issue-tracker";
+import { getStore } from "../connectors/store";
 import { PolicyError, propose } from "../core/actions";
 import { planAutoSend } from "../core/auto-send";
 import { getMode } from "../core/autonomy";
@@ -14,7 +15,10 @@ import { AccessError, requestAccess } from "../core/access";
 import { listSystems } from "../core/directory";
 import { REMOVED_SECRET } from "../core/mask";
 import { askRequester, requesterOf, sendNotice } from "../core/requester";
+import { askShopper, readOrderName, resolveOrder } from "../core/shopper";
+import { checkSpike } from "../core/spike";
 import { readAccess } from "./read-access";
+import { readOrder } from "./read-order";
 import { accessRequests, drafts, handoffBriefs, knowledgeDocs, messages, tickets, triageResults } from "../db/schema";
 import { withTenant, type Tx } from "../db/tenant";
 import { env } from "../env";
@@ -48,10 +52,11 @@ export async function runAgent(job: Job, model: ModelClient = gemini): Promise<v
     const { reasons, type } = await sort(client, pack, job, ticket);
     let found: Investigation | null = null;
     if (!reasons.length) {
-      const allowed = pack.directory ? await forEmployee(client, pack, job, ticket, type) : type === "bug" ? await relateToIssue(client, job, ticket) : {};
-      // The employee has to answer first.
+      const allowed = pack.directory ? await forEmployee(client, pack, job, ticket, type) : type === "bug" ? await relateToIssue(client, job, ticket) : await forShopper(client, pack, job, ticket, type);
+      // They have to answer first.
       if (allowed === "asked") return;
-      found = await orNull(investigate(client, pack, ticket, allowed));
+      if (allowed === "refused") reasons.push(...await escalate(job));
+      else found = await orNull(investigate(client, pack, ticket, allowed));
       if (found?.body && await draft(client, pack, job, ticket, found, found.body)) return;
     }
     const brief = await orNull(writeBrief(client, ticket, reasons, found?.sources ?? []));
@@ -82,6 +87,7 @@ async function sort(client: ModelClient, pack: Pack, job: Job, ticket: TicketCon
     await save(job, async (tx) => {
       if (who?.employee?.active) await notify(tx, job, [kind?.notice, ticket.messages.find((m) => m.id === messageId)?.text.includes(REMOVED_SECRET) && SECRET_NOTICE]);
       await applyTriage(tx, orgId, ticketId, { type: result?.type, priority: result?.priority, escalated: reasons.length > 0 }, new Date());
+      await checkSpike(tx, orgId, pack, result?.type, new Date());
       await tx.insert(triageResults).values({ ...job, result, escalationReasons: reasons }).onConflictDoUpdate({
         target: [triageResults.orgId, triageResults.messageId],
         set: { result, escalationReasons: reasons }, setWhere: isNull(triageResults.result),
@@ -131,6 +137,38 @@ async function forEmployee(client: ModelClient, pack: Pack, job: Job, ticket: Ti
   if (who.state === "verified" || !(identity || internalDocs)) return { internal: who.state === "verified" };
   await save(job, async (tx) => { if (!who.asked) await askRequester(tx, orgId, ticketId, new Date()); });
   return "asked";
+}
+
+/** What the agent may use for this shopper. "asked": we sent a link to the address on the order. "refused": a person must take over. */
+async function forShopper(client: ModelClient, pack: Pack, job: Job, ticket: TicketContext, type?: string): Promise<"asked" | "refused" | { tools?: string[]; without?: string[] }> {
+  const need = pack.ticketTypes.find((t) => t.key === type)?.order, { orgId, ticketId } = job, scope = { orgId, ticketId, contactId: ticket.contactId };
+  if (!need) return { without: ["get_order"] };
+  try {
+    const store = await getStore(orgId);
+    if (!store) return { without: ["get_order"] };
+    const orderName = await orNull(readOrder(client, ticket)), found = await resolveOrder(scope, { orderName }, store);
+    if (found.status === "verified") return { tools: ["propose_refund", "propose_return"] };
+    // Without a number the agent asks for one. In shadow mode nobody receives anything.
+    if (found.status === "choose" || (found.status === "matched" && need === "look") || (found.status === "needs_verification" && !orderName)
+      || await withTenant(orgId, (tx) => getMode(tx, orgId, type ?? null)) === "shadow") return {};
+    const order = found.status === "matched" ? found.order : (await store.findOrders({ orderName: orderName! }))[0] ?? null;
+    const name = orderName ?? readOrderName(order!.name) ?? order!.name;
+    const asked = await save(job, (tx) => askShopper(tx, scope, store, name, order, new Date()), false);
+    return asked === "refused" ? "refused" : "asked";
+  } catch (e) {
+    // Without the store the agent can still answer from the articles.
+    if (e instanceof ServiceUnavailableError || e instanceof ServiceRejectedError || e instanceof ConnectionLostError) return { without: ["get_order"] };
+    throw e;
+  }
+}
+
+/** Hands the ticket to a person after it was sorted already. */
+async function escalate(job: Job): Promise<EscalationReason[]> {
+  await save(job, async (tx) => {
+    await applyTriage(tx, job.orgId, job.ticketId, { escalated: true }, new Date());
+    await tx.update(triageResults).set({ escalationReasons: ["unverified"] }).where(and(eq(triageResults.orgId, job.orgId), eq(triageResults.messageId, job.messageId)));
+  }, false);
+  return ["unverified"];
 }
 
 /** For a bug: proposes linking it to a known issue, or lets the agent propose a new one. Problems with the tracker never stop the draft. */

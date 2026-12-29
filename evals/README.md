@@ -12,6 +12,8 @@ A run sends the cases to Google and costs money on the paid tier, with about 5 r
 It empties the `support_e2e` database, so do not run it together with `npm run e2e`.
 If the model cannot be reached, it starts no more cases and says the run is incomplete.
 
+For another pack, add `--pack internal-it` or `--pack ecommerce`. Shop cases use a store in memory, never a real one.
+
 ## Cases
 
 One JSON object per line in `<pack>/*.jsonl`. The format is `caseSchema` in `score.ts`.

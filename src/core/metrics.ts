@@ -8,7 +8,7 @@ export type Range = { from: Date; to: Date; source?: "native" | "zendesk" };
 const chosen = (orgId: string, { source }: Range) => and(eq(tickets.orgId, orgId), source && eq(tickets.source, source));
 export const METRICS = {
   created: "New tickets", answered: "New tickets we replied to",
-  solved: "Solved", confirmed: "Customer confirmed", unconfirmed: "No answer from the customer", reopened: "Came back", awaiting: "Waiting for the customer's answer",
+  solved: "Solved", confirmed: "Confirmed by the customer or a connected system", unconfirmed: "No answer from the customer", reopened: "Came back", awaiting: "Waiting for the customer's answer",
   automatic: "Sent by AI alone", unchanged: "Drafts sent unchanged", edited: "Drafts sent with small edits", rewritten: "Drafts sent after larger changes",
 } as const;
 export type Metric = keyof typeof METRICS;

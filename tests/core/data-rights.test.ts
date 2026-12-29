@@ -188,11 +188,11 @@ describe("permissions and deleting an organisation", () => {
     const boss = await signedInUser("owner@acme.com"), { id } = await createOrg(boss, "acme");
     const admin = await joinOrg(boss, id, "admin@acme.com", "admin"), member = await joinOrg(boss, id, "m@acme.com", "member");
     request.headers = member.headers;
-    expect((await GET()).status).toBe(403);
+    expect((await GET(new Request("http://localhost/api/export"))).status).toBe(403);
     await expect(eraseCustomerAction(crypto.randomUUID())).rejects.toThrow(/permission/);
     await expect(setRetentionAction(form({ months: "6" }))).rejects.toThrow(/permission/);
     request.headers = admin.headers;
-    expect(await (await GET()).text()).toContain('"table":"members"');
+    expect(await (await GET(new Request("http://localhost/api/export"))).text()).toContain('"table":"members"');
     await expect(setRetentionAction(form({ months: "7" }))).rejects.toThrow();
     await setRetentionAction(form({ months: "6" }));
     await expect(deleteOrgAction({}, form({ name: "acme" }))).rejects.toThrow(/permission/);

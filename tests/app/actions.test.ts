@@ -1,4 +1,5 @@
 import * as actions from "../../src/app/(app)/tickets/[number]/actions";
+import * as refundActions from "../../src/app/(app)/settings/refunds/actions";
 import * as employeeActions from "../../src/app/(app)/settings/employees/actions";
 import * as systemActions from "../../src/app/(app)/settings/systems/actions";
 import { GET } from "../../src/app/api/attachments/[id]/route";
@@ -34,6 +35,21 @@ test("every server action and download rejects a signed-out caller", async () =>
   for (const action of Object.values(actions))
     await expect((action as (i: unknown) => Promise<unknown>)({})).rejects.toThrow("redirect /sign-in");
   await expect(download(crypto.randomUUID())).rejects.toThrow("redirect /sign-in");
+});
+
+test("only admins can change refund limits and the return policy, and wrong amounts are refused", async () => {
+  const form = (values: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(values)) f.set(k, v); return f; };
+  const limits = { currency: "eur", perRefund: "50", perDay: "100", maxOrderAgeDays: "60" }, policy = { windowDays: "30", conditions: "", excludedTags: "a, b,a", returnShippingPaidBy: "store" };
+  const all = [() => refundActions.saveLimitsAction({}, form(limits)), () => refundActions.savePolicyAction({}, form(policy))];
+  expect(all).toHaveLength(Object.keys(refundActions).length);
+  for (const run of all) await expect(run()).rejects.toThrow("redirect /sign-in");
+  const owner = await signIn("acme");
+  request.headers = (await joinOrg(owner, owner.orgId, "m@acme.com", "member")).headers;
+  for (const run of all) await expect(run()).rejects.toThrow(/permission/);
+  request.headers = owner.headers;
+  for (const run of all) expect(await run()).toEqual({ saved: true });
+  for (const bad of [{ perRefund: "-1" }, { perRefund: "1e3" }, { perRefund: "5,00" }, { perRefund: "101" }, { currency: "XXQ" }, { maxOrderAgeDays: "1.5" }])
+    expect(await refundActions.saveLimitsAction({}, form({ ...limits, ...bad }))).toEqual({ error: expect.any(String) });
 });
 
 test("only admins can change employees and systems", async () => {

@@ -1,7 +1,7 @@
 import { and, eq, ne } from "drizzle-orm";
 import { audit } from "../core/audit";
 import { NotFoundError } from "../core/errors";
-import { connections, type ConnectionSettings, type Provider } from "../db/schema";
+import { connections, ticketOrders, type ConnectionSettings, type Provider } from "../db/schema";
 import { addLookup, takeLookup } from "../db/org-lookup";
 import { withTenant, type Tx } from "../db/tenant";
 import { enqueue } from "../worker/queue";
@@ -91,8 +91,20 @@ export async function disconnect(orgId: string, userId: string, connectionId: st
   if (row && token) await serviceFor(row.provider).revoke(token, row.externalOrgId, row.settings);
 }
 
+/** Someone removed our app in the service itself. Its credentials do not work any more. */
+export async function onUninstalled(orgId: string, connectionId: string): Promise<void> {
+  await withTenant(orgId, async (tx) => {
+    const [row] = await tx.select().from(connections).where(byId(orgId, connectionId)).for("update");
+    if (!row || row.status === "disconnected") return;
+    await forget(tx, row);
+    await audit(tx, orgId, null, { type: "system", id: row.provider }, "connection.removed", { connectionId });
+  });
+}
+
 async function forget(tx: Tx, row: typeof connections.$inferSelect): Promise<void> {
   await takeLookup(tx, row.provider, row.externalOrgId);
+  // Data from the store goes with it, as Shopify requires.
+  await tx.delete(ticketOrders).where(and(eq(ticketOrders.orgId, row.orgId), eq(ticketOrders.connectionId, row.id)));
   await tx.update(connections).set({ status: "disconnected", credentialsEncrypted: "" }).where(byId(row.orgId, row.id));
 }
 

@@ -56,6 +56,13 @@ export async function askRequester(tx: Tx, orgId: string, ticketId: string, now:
   return true;
 }
 
+/** Continues with the newest message, once we know who wrote it. */
+export async function runAgentAgain(tx: Tx, orgId: string, ticketId: string): Promise<void> {
+  const [last] = await tx.select({ id: messages.id }).from(messages).where(and(eq(messages.orgId, orgId), eq(messages.ticketId, ticketId),
+    eq(messages.kind, "inbound"), eq(messages.isAutomated, false))).orderBy(desc(messages.seq)).limit(1);
+  if (last) await enqueue(tx, "run-agent", { orgId, ticketId, messageId: last.id });
+}
+
 /** A fixed text from us in the ticket's conversation. Not written by AI. */
 export async function sendNotice(tx: Tx, ticket: typeof tickets.$inferSelect, bodyText: string, now: Date): Promise<string> {
   const [{ id }] = await tx.insert(messages).values({
@@ -94,11 +101,7 @@ export async function answerConfirmation(token: string, wroteIt: boolean, now: D
       await refuseAccess(tx, orgId, ticketId, now);
       await updateTicket(tx, orgId, ticketId, { priority: "urgent", ...(ticket.status === "solved" && { status: "open" }) }, { type: "system", id: null }, now);
     } else if (paramsHash) await confirmAccess(tx, orgId, ticketId, paramsHash, now);
-    else {
-      const [last] = await tx.select({ id: messages.id }).from(messages).where(and(eq(messages.orgId, orgId), eq(messages.ticketId, ticketId),
-        eq(messages.kind, "inbound"), eq(messages.isAutomated, false))).orderBy(desc(messages.seq)).limit(1);
-      if (last) await enqueue(tx, "run-agent", { orgId, ticketId, messageId: last.id });
-    }
+    else await runAgentAgain(tx, orgId, ticketId);
     return true;
   });
 }

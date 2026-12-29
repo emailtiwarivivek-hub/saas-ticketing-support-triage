@@ -60,6 +60,7 @@ Customers can also write through the public form at `/form/{organisation}`.
 | `CREDENTIALS_KEYS` | Encrypts the access of connected services: `openssl rand -base64 32`. To change it, add the new key after a comma. |
 | `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET`, `LINEAR_WEBHOOK_SECRET` | Optional, see Linear below |
 | `JIRA_CLIENT_ID`, `JIRA_CLIENT_SECRET` | Optional, see Jira below |
+| `SHOPIFY_CLIENT_ID`, `SHOPIFY_CLIENT_SECRET` | Optional, see Shopify below |
 | `ZENDESK_CLIENT_ID`, `ZENDESK_CLIENT_SECRET`, `ZENDESK_MARKETPLACE_*` | Optional, see Zendesk below |
 | `EMAIL_MODE` | `file` or `postmark` |
 | `POSTMARK_SERVER_TOKEN` | Needed when `EMAIL_MODE=postmark` |
@@ -124,6 +125,26 @@ Optional. A team keeps working in Zendesk. Its tickets are copied here, suggeste
 A reply is not sent if someone wrote to the customer in Zendesk meanwhile. Files stay in Zendesk; only their names are shown here.
 
 This has only been tested against a stand-in for Zendesk, not the real service.
+
+## Online shops with Shopify
+
+Choose "Online shop" under AI, connect Shopify under Connections, then set the return policy and refund limits. Both are linked from the AI page. Without limits nothing can be refunded.
+
+- Orders are read live. Anyone can write an address into an email, so a shopper learns only the general state of an order with their address. For everything else they must open a link that we send to the address on the order. Someone who gives another person's order number gets the same reply as for a number that does not exist.
+- The AI only says which items a refund is about. Shopify calculates the amount, our rules check it, and a teammate approves that exact amount. If the order changed since, nothing is paid and the new amount needs its own approval.
+- Refunds cover items, not shipping costs, and stock stays as it is. Cancelling and changing an address are done by a person in Shopify.
+- Limits count refunds made here in the last 24 hours, not those made in Shopify itself.
+
+To set it up:
+
+1. Create an app at https://dev.shopify.com with the redirect URL `{APP_URL}/api/oauth/shopify/callback`, and allow the scopes listed in `src/connectors/shopify/oauth.ts`. Serving several shops needs Shopify's review.
+2. Request access to protected customer data, with the email address. Until Shopify approves it, orders cannot be matched to shoppers, and the Connections page says so.
+3. Set the three privacy webhooks (`customers/data_request`, `customers/redact`, `shop/redact`) to `{APP_URL}/api/webhooks/shopify` in the app's settings, for the whole app. The one for uninstalling is added when a shop connects.
+4. Put the client ID and secret in `.env`, then restart the app and worker.
+
+Shopify shows an app only the orders of the last 60 days, unless you also request older ones.
+
+This has only been tested against a stand-in for Shopify, not the real service.
 
 ## Internal IT teams
 

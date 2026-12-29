@@ -80,7 +80,7 @@ export async function lockProposal(tx: Tx, orgId: string, proposalId: string): P
 }
 
 export async function setProposalStatus(tx: Tx, p: Proposal, status: ProposalStatus, result: unknown = null): Promise<void> {
-  await tx.update(actionProposals).set({ status, result }).where(byId(p.orgId, p.id));
+  await tx.update(actionProposals).set({ status, result, ...(status === "running" && !p.startedAt && { startedAt: new Date() }) }).where(byId(p.orgId, p.id));
   if (status !== "running") await audit(tx, p.orgId, p.ticketId, { type: "system", id: null }, `action.${status}`, { proposalId: p.id });
 }
 
@@ -90,7 +90,7 @@ export async function openProposals(tx: Tx, orgId: string, ticketId: string) {
     notInArray(actionProposals.status, ["rejected", "done"]))).orderBy(asc(actionProposals.createdAt));
   return rows.map((p) => ({
     id: p.id, status: p.status, reason: p.reason, paramsHash: p.paramsHash, problem: (p.result as { problem?: string } | null)?.problem ?? null,
-    ...(findAction(p.action)?.describe(p.params) ?? { title: p.action }),
+    approve: undefined as string | undefined, ...(findAction(p.action)?.describe(p.params) ?? { title: p.action }),
     candidates: p.candidates.filter((c) => c.externalId !== (p.params as { externalId?: string }).externalId),
   }));
 }

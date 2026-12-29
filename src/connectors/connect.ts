@@ -6,6 +6,8 @@ import { readWorkspace } from "./linear/client";
 import { withTenant } from "../db/tenant";
 import { enqueue } from "../worker/queue";
 import * as linear from "./linear/oauth";
+import { readShop } from "./shopify/api";
+import * as shopify from "./shopify/oauth";
 import { readSubdomain } from "./zendesk/api";
 import * as zendesk from "./zendesk/oauth";
 
@@ -57,6 +59,15 @@ export const CONNECTORS: Connector[] = [
     authorizeUrl: zendesk.authorizeUrl,
     connect: (answer, subdomain) => zendesk.connect(answer.get("code")!, subdomain),
     start: (orgId) => withTenant(orgId, (tx) => enqueue(tx, "reconcile", { orgId })),
+  },
+  {
+    provider: "shopify",
+    about: "For online shops. Answers use live orders, shared only with the shopper who placed them. Refunds and returns are suggested, and happen only after a teammate approves each one.",
+    without: "Orders cannot be looked up any more, and open suggestions for refunds and returns will not work. Our app is removed from your store.",
+    configured: shopify.shopifyIsConfigured,
+    account: { label: "Your store’s address", example: "acme.myshopify.com", read: readShop },
+    authorizeUrl: shopify.authorizeUrl,
+    connect: shopify.connect,
   },
 ];
 

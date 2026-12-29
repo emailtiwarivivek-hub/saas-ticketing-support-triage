@@ -1,4 +1,4 @@
-import { asc, getTableColumns, gt, is, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, gt, inArray, is, sql } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { listMembers } from "../auth/orgs";
 import * as schema from "../db/schema";
@@ -22,6 +22,28 @@ export async function* exportOrg(orgId: string): AsyncGenerator<string> {
       after = rows.at(-1)?.key;
       more = rows.length === size;
     }
+  }
+}
+
+/** What we hold about one customer, for a request from them. */
+export async function* exportContact(orgId: string, contactId: string): AsyncGenerator<string> {
+  const { attachments, contacts, messages, ticketOrders, tickets } = schema;
+  const own = await withTenant(orgId, async (tx) => {
+    for (const row of await tx.select().from(contacts).where(and(eq(contacts.orgId, orgId), eq(contacts.id, contactId)))) return { contact: row,
+      tickets: await tx.select({ id: tickets.id, number: tickets.number, subject: tickets.subject, status: tickets.status, createdAt: tickets.createdAt }).from(tickets).where(and(eq(tickets.orgId, orgId), eq(tickets.contactId, contactId))).orderBy(tickets.number) };
+  });
+  if (!own) return;
+  yield line("contacts", own.contact);
+  for (const ticket of own.tickets) {
+    yield line("tickets", ticket);
+    const rest = await withTenant(orgId, async (tx) => {
+      const thread = await tx.select({ id: messages.id, kind: messages.kind, bodyText: messages.bodyText, createdAt: messages.createdAt }).from(messages).where(and(eq(messages.orgId, orgId), eq(messages.ticketId, ticket.id))).orderBy(messages.seq);
+      const files = thread.length ? await tx.select({ id: attachments.id, messageId: attachments.messageId, filename: attachments.filename }).from(attachments).where(and(eq(attachments.orgId, orgId), inArray(attachments.messageId, thread.map((m) => m.id)))) : [];
+      return { thread, files, orders: await tx.select({ orderName: ticketOrders.orderName, createdAt: ticketOrders.createdAt }).from(ticketOrders).where(and(eq(ticketOrders.orgId, orgId), eq(ticketOrders.ticketId, ticket.id))) };
+    });
+    for (const m of rest.thread) yield line("messages", m);
+    for (const f of rest.files) yield line("attachments", f);
+    for (const o of rest.orders) yield line("ticket_orders", o);
   }
 }
 

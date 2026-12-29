@@ -6,7 +6,7 @@ import { member, organization, user } from "../db/auth-schema";
 import { systemDb } from "../db/client";
 import { addLookup } from "../db/org-lookup";
 import {
-  accessRequests, actionProposals, approvals, attachments, contacts, drafts, employees, formSubmissions, handoffBriefs, inboundEmails, issueLinks, issues, messages, resolutions, tickets, triageResults,
+  accessRequests, actionProposals, approvals, attachments, contacts, drafts, employees, formSubmissions, handoffBriefs, inboundEmails, issueLinks, issues, messages, resolutions, ticketOrders, tickets, triageResults,
 } from "../db/schema";
 import { withTenant, type Tx } from "../db/tenant";
 import { rerouteAfterChanges } from "./access";
@@ -25,7 +25,7 @@ export const ERASE_RULES: Record<string, string> = {
   connections: "no customer data", autonomy_settings: "no customer data", data_settings: "no customer data", pack_settings: "no customer data",
   employees: "name and address replaced, and marked as left", systems: "no customer data", confirmations: "kept: IDs only",
   access_requests: "reason and note removed, and ended if still open", approvals: "comment removed",
-  budgets: "no customer data", draft_reviews: "kept: IDs only", spend_reservations: "kept: IDs and amounts only, for minutes",
+  budgets: "no customer data", draft_reviews: "kept: IDs only", ticket_orders: "deleted", refund_limits: "no customer data", return_policies: "no customer data", spend_reservations: "kept: IDs and amounts only, for minutes",
 };
 
 export type EraseReport = {
@@ -93,6 +93,7 @@ export async function eraseTickets(tx: Tx, orgId: string, ids: string[]): Promis
   const inTickets = and(eq(actionProposals.orgId, orgId), inArray(actionProposals.ticketId, ids));
   await tx.update(actionProposals).set({ status: "rejected" }).where(and(inTickets, notInArray(actionProposals.status, ["done", "running"])));
   await tx.update(actionProposals).set({ params: {}, reason: "", candidates: [], result: null }).where(inTickets);
+  await tx.delete(ticketOrders).where(and(eq(ticketOrders.orgId, orgId), inArray(ticketOrders.ticketId, ids)));
   const requests = await tx.update(accessRequests).set({
     reason: "", note: null, state: sql`case when ${accessRequests.state} in ('unconfirmed', 'awaiting_approval', 'approved') then 'expired' else ${accessRequests.state} end` })
     .where(and(eq(accessRequests.orgId, orgId), inArray(accessRequests.ticketId, ids))).returning({ id: accessRequests.id });
