@@ -14,7 +14,7 @@ export async function ticketFrom(text: string, o: { orgId?: string; email?: stri
 export const customerSays = (ticket: { orgId: string; ticketId: string }, text: string, automated = false, email = "dana@x.com") =>
   withTenant(ticket.orgId, (tx) => addCustomerMessage(tx, ticket.orgId, ticket.ticketId, email, body(text, automated), new Date()));
 
-export async function addArticle(text: string, orgId = "org_a", title = "help.md") {
-  const docId = await withTenant(orgId, (tx) => importDoc(tx, orgId, { source: "markdown", title, content: Buffer.from(text) }));
+export async function addArticle(text: string, orgId = "org_a", title = "help.md", audience: "public" | "internal" = "public") {
+  const docId = await withTenant(orgId, (tx) => importDoc(tx, orgId, { source: "markdown", title, content: Buffer.from(text), audience }));
   await importDocJob({ orgId, docId });
 }

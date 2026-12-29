@@ -13,7 +13,8 @@ export type Jobs = {
   "check-issues": Record<string, never>;
   "check-thanks": { orgId: string; ticketId: string; messageId: string };
   "settle-resolution": { orgId: string; ticketId: string; resolutionId: string };
-  "connection-alert": { orgId: string; connectionId: string };
+  /** With `webhook`: it still works, but we no longer hear about changes at once. */
+  "connection-alert": { orgId: string; connectionId: string; webhook?: true };
   "auto-send": { orgId: string; draftId: string };
   "autonomy-alert": { orgId: string; ticketType: string; reason: string };
   "budget-alert": { orgId: string; percent: 80 | 100 };
@@ -25,6 +26,9 @@ export type Jobs = {
   "reconcile": { orgId?: string };
   /** Sends a message to the system that owns the ticket. Without one: only the ticket's status. */
   "write-back": { orgId: string; ticketId: string; messageId?: string };
+  /** Emails about access: `id` is an approval, or for "it" the access request. */
+  "access-mail": { orgId: string; kind: "approve" | "remind" | "code" | "it"; id: string };
+  "access-check": Record<string, never>;
   "sla-check": { orgId: string; ticketId: string; kind: "first_response" | "resolution" };
 };
 
@@ -49,5 +53,8 @@ export const QUEUES: Record<keyof Jobs, QueueOptions> = {
   "sync-history": { retryLimit: 8, retryDelay: 60, retryBackoff: true, expireInSeconds: 900 },
   "reconcile": { retryLimit: 3, retryDelay: 60, retryBackoff: true, expireInSeconds: 1800 },
   "write-back": { retryLimit: 5, retryDelay: 20, retryBackoff: true, expireInSeconds: 600 },
+  // A code is of no use after ten minutes.
+  "access-mail": { retryLimit: 5, retryDelay: 15, retryBackoff: true },
+  "access-check": { retryLimit: 2, retryDelay: 60, expireInSeconds: 1800 },
   "sla-check": { retryLimit: 5, retryDelay: 30, retryBackoff: true },
 };

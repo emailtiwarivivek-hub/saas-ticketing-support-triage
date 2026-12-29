@@ -6,7 +6,7 @@ import { deleteDocAction, importUrlAction } from "./actions";
 
 const FAILED = { error: "Could not save. Try again." };
 
-export function AddKnowledge() {
+export function AddKnowledge({ forEmployees }: { forEmployees: boolean }) {
   const router = useRouter();
   const [error, setError] = useState<string>();
   const [busy, start] = useTransition();
@@ -19,14 +19,19 @@ export function AddKnowledge() {
       if (!result.error) { form.reset(); router.refresh(); }
     });
   };
+  const readers = forEmployees && (
+    <label>Who may read it<select className="field" name="audience" defaultValue="internal"><option value="internal">Only employees</option><option value="public">Anyone</option></select></label>
+  );
   return (
     <section className="space-y-4" aria-label="Add knowledge">
-      <form className="flex flex-wrap items-end gap-3" onSubmit={submit((f) => importUrlAction(String(f.get("url"))))}>
+      <form className="flex flex-wrap items-end gap-3" onSubmit={submit((f) => importUrlAction(String(f.get("url")), String(f.get("audience"))))}>
         <label className="grow">Web page<input className="field" name="url" type="url" required placeholder="https://" /></label>
+        {readers}
         <button className="button" disabled={busy}>Add page</button>
       </form>
       <form className="flex flex-wrap items-end gap-3" onSubmit={submit(async (f) => (await fetch("/api/knowledge", { method: "POST", body: f })).json())}>
         <label className="grow">File: Markdown, text or PDF, up to 20 MB<input className="field" name="file" type="file" accept=".md,.markdown,.txt,.pdf" required /></label>
+        {readers}
         <button className="button" disabled={busy}>Upload</button>
       </form>
       {error && <p role="alert" className="error">{error}</p>}

@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
-  type AnyPgColumn, boolean, customType, foreignKey, index, integer, jsonb, numeric, pgSchema, real, text, timestamp, unique, uuid,
+  type AnyPgColumn, boolean, customType, date, foreignKey, index, integer, jsonb, numeric, pgSchema, real, text, timestamp, unique, uuid,
 } from "drizzle-orm/pg-core";
 import type { ExternalIssue } from "../connectors/issue-tracker";
 import type { Priority, Status } from "../core/types";
@@ -126,6 +126,8 @@ export const inboundEmails = app.table("inbound_emails", {
   ...base(),
   providerMessageId: text("provider_message_id").notNull(),
   payload: jsonb("payload"),
+  // Sent by someone signed in with the address it comes from.
+  signedIn: boolean("signed_in").notNull().default(false),
   processedAt: time("processed_at"),
   error: text("error"),
 }, (t) => [unique().on(t.orgId, t.providerMessageId)]);
@@ -148,6 +150,8 @@ export const knowledgeDocs = app.table("knowledge_docs", {
   // The URL, or the title of an uploaded file. Importing the same origin again replaces it.
   origin: text("origin").notNull(),
   title: text("title").notNull(),
+  // "internal": only for employees who proved who they are.
+  audience: text("audience").$type<"public" | "internal">().notNull().default("public"),
   status: text("status").$type<"pending" | "ready" | "failed">().notNull().default("pending"),
   error: text("error"),
   // An uploaded file, until the worker has read it.
@@ -273,6 +277,10 @@ export type ConnectionSettings = {
   askWhenSolved?: boolean;
   /** Our webhook in the service, so that disconnecting can remove it. */
   webhookId?: string;
+  /** Jira: webhooks end after 30 days unless we renew them. */
+  webhookExpiresAt?: string;
+  /** Jira: what its API calls the site. */
+  cloudId?: string;
   /** Zendesk: earlier comments are history, which the agent does not answer. */
   startedAt?: string;
 };
@@ -379,6 +387,101 @@ export const spendReservations = app.table("spend_reservations", {
   ticketId: uuid("ticket_id"),
   usd: numeric("usd", { precision: 12, scale: 6 }).notNull(),
 }, (t) => [index().on(t.orgId)]);
+
+/** People who may ask for access. An address here is where confirmations go, but a sender address alone proves nothing. */
+export const employees = app.table("employees", {
+  ...base(),
+  email: text("email").notNull(),
+  name: text("name").notNull(),
+  department: text("department").notNull().default(""),
+  managerId: uuid("manager_id"),
+  active: boolean("active").notNull().default(true),
+}, (t) => [
+  unique().on(t.orgId, t.id), unique().on(t.orgId, t.email),
+  foreignKey({ columns: [t.orgId, t.managerId], foreignColumns: [t.orgId, t.id] }),
+]);
+
+/** What people can ask access to. */
+export const systems = app.table("systems", {
+  ...base(),
+  name: text("name").notNull(),
+  ownerEmployeeId: uuid("owner_employee_id"),
+  sensitivity: text("sensitivity").$type<"standard" | "sensitive">().notNull(),
+  accessLevels: text("access_levels").array().notNull(),
+}, (t) => [
+  unique().on(t.orgId, t.id), unique().on(t.orgId, t.name),
+  foreignKey({ columns: [t.orgId, t.ownerEmployeeId], foreignColumns: [employees.orgId, employees.id] }),
+]);
+
+export type AccessState = "unconfirmed" | "awaiting_approval" | "approved" | "denied" | "provisioned" | "expired";
+export type ApproverRole = "manager" | "system_owner";
+
+/** One per ticket. We record who approved it. IT staff grant the access themselves. */
+export const accessRequests = app.table("access_requests", {
+  ...base(),
+  ticketId: uuid("ticket_id").notNull(),
+  employeeId: uuid("employee_id").notNull(),
+  systemId: uuid("system_id").notNull(),
+  level: text("level").notNull(),
+  reason: text("reason").notNull(),
+  expiresOn: date("expires_on"),
+  state: text("state").$type<AccessState>().notNull().default("unconfirmed"),
+  // Of who, what and until when. Confirmations and approvals count only for the hash they were given for.
+  paramsHash: text("params_hash").notNull(),
+  // The customer message it was last read from, so running the agent twice is harmless.
+  messageId: uuid("message_id"),
+  // Why IT must choose an approver.
+  problem: text("problem"),
+  stateSince: time("state_since").notNull().defaultNow(),
+  remindedAt: time("reminded_at"),
+  itToldAt: time("it_told_at"),
+  provisionedBy: text("provisioned_by"),
+  note: text("note"),
+  removalTicketId: uuid("removal_ticket_id"),
+}, (t) => [
+  unique().on(t.orgId, t.id), unique().on(t.orgId, t.ticketId), index().on(t.orgId, t.state),
+  foreignKey({ columns: [t.orgId, t.ticketId], foreignColumns: [tickets.orgId, tickets.id] }),
+  foreignKey({ columns: [t.orgId, t.employeeId], foreignColumns: [employees.orgId, employees.id] }),
+  foreignKey({ columns: [t.orgId, t.systemId], foreignColumns: [systems.orgId, systems.id] }),
+  foreignKey({ columns: [t.orgId, t.messageId], foreignColumns: [messages.orgId, messages.id] }),
+  foreignKey({ columns: [t.orgId, t.removalTicketId], foreignColumns: [tickets.orgId, tickets.id] }),
+]);
+
+export const approvals = app.table("approvals", {
+  ...base(),
+  accessRequestId: uuid("access_request_id").notNull(),
+  approverId: uuid("approver_id").notNull(),
+  role: text("role").$type<ApproverRole>().notNull(),
+  decision: text("decision").$type<"approved" | "denied">(),
+  // Only for IT.
+  comment: text("comment"),
+  paramsHash: text("params_hash").notNull(),
+  decidedAt: time("decided_at"),
+  codeHash: text("code_hash"),
+  codeExpiresAt: time("code_expires_at"),
+  codeAttempts: integer("code_attempts").notNull().default(0),
+  codesSent: integer("codes_sent").notNull().default(0),
+}, (t) => [
+  unique().on(t.orgId, t.id), unique().on(t.orgId, t.accessRequestId, t.role), index().on(t.orgId, t.approverId),
+  foreignKey({ columns: [t.orgId, t.accessRequestId], foreignColumns: [accessRequests.orgId, accessRequests.id] }),
+  foreignKey({ columns: [t.orgId, t.approverId], foreignColumns: [employees.orgId, employees.id] }),
+]);
+
+/** Whether a ticket really comes from the address it names: we ask there. */
+export const confirmations = app.table("confirmations", {
+  ...base(),
+  ticketId: uuid("ticket_id").notNull(),
+  // The message that asks. Its link is added when it is sent. Null for someone who was signed in.
+  requestMessageId: uuid("request_message_id"),
+  // For an access request: exactly what they confirm.
+  paramsHash: text("params_hash"),
+  answer: text("answer").$type<"yes" | "no">(),
+  answeredAt: time("answered_at"),
+}, (t) => [
+  unique().on(t.orgId, t.id), index().on(t.orgId, t.ticketId), index().on(t.orgId, t.requestMessageId),
+  foreignKey({ columns: [t.orgId, t.ticketId], foreignColumns: [tickets.orgId, tickets.id] }),
+  foreignKey({ columns: [t.orgId, t.requestMessageId], foreignColumns: [messages.orgId, messages.id] }),
+]);
 
 export type Mode = "shadow" | "approve" | "auto";
 

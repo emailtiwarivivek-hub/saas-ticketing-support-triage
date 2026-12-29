@@ -76,7 +76,7 @@ Milestones 6 and 7 do not depend on each other. Start whichever has a partner fi
 
 ## Facts to confirm when building
 
-These could not be fully confirmed during planning. Each is also marked in its plan.
+These could not be fully confirmed during planning. Each is also marked in its plan. M4 and M6 are now confirmed in the providers' docs, but not yet against real accounts.
 
 - **M1:** Postmark field names and the header that preserves message IDs
 - **M3:** Linear sign-in permissions, token refresh and webhook setup
@@ -88,4 +88,6 @@ Prices, limits and provider rules were checked on 27 December 2026. Check them a
 
 ## Keeping the plans honest
 
-M1 is ready to build. M2-M7 are complete, but they are based on assumptions that interviews and pilots will test. Before starting each one, reread it against what was learned and update it first.
+**State on 28 December 2026:** M1-M6 are built and tested against stand-ins. At the user's request, M4 and M6 were built before their gates were met. No milestone has passed its exit test with real customers or real accounts. Each plan says what is open.
+
+M2-M7 are complete, but they are based on assumptions that interviews and pilots will test. Before starting each one, reread it against what was learned and update it first.

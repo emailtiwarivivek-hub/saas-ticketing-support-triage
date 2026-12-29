@@ -6,9 +6,10 @@ import { member, organization, user } from "../db/auth-schema";
 import { systemDb } from "../db/client";
 import { addLookup } from "../db/org-lookup";
 import {
-  actionProposals, attachments, contacts, drafts, formSubmissions, handoffBriefs, inboundEmails, issueLinks, issues, messages, resolutions, tickets, triageResults,
+  accessRequests, actionProposals, approvals, attachments, contacts, drafts, employees, formSubmissions, handoffBriefs, inboundEmails, issueLinks, issues, messages, resolutions, tickets, triageResults,
 } from "../db/schema";
 import { withTenant, type Tx } from "../db/tenant";
+import { rerouteAfterChanges } from "./access";
 import { audit, type Actor } from "./audit";
 import { ConflictError, NotFoundError } from "./errors";
 import { forgetLink } from "./resolution";
@@ -22,6 +23,8 @@ export const ERASE_RULES: Record<string, string> = {
   issues: "kept: listed for removal in the issue tracker", accounts: "kept: companies, not people",
   webhook_events: "kept: IDs only", ticket_counters: "no customer data", knowledge_docs: "no customer data", knowledge_chunks: "no customer data",
   connections: "no customer data", autonomy_settings: "no customer data", data_settings: "no customer data", pack_settings: "no customer data",
+  employees: "name and address replaced, and marked as left", systems: "no customer data", confirmations: "kept: IDs only",
+  access_requests: "reason and note removed, and ended if still open", approvals: "comment removed",
   budgets: "no customer data", draft_reviews: "kept: IDs only", spend_reservations: "kept: IDs and amounts only, for minutes",
 };
 
@@ -58,6 +61,10 @@ export async function eraseContact(orgId: string, contactId: string, actor: Acto
     await tx.update(contacts).set({ email: `erased-${contactId}`, name: "Erased", accountId: null })
       .where(and(eq(contacts.orgId, orgId), eq(contacts.id, contactId)));
 
+    const left = { email: sql`'erased-' || ${employees.id}`, name: "Erased", department: "", active: false };
+    const wasEmployee = await tx.update(employees).set(left).where(and(eq(employees.orgId, orgId), eq(employees.email, contact.email))).returning({ id: employees.id });
+    if (wasEmployee.length) await rerouteAfterChanges(tx, orgId, new Date());
+
     const names = (column: unknown) => sql`position(${contact.email} in lower(${column}::text)) > 0`;
     // Emails that could not be read, or were not read yet.
     await tx.delete(inboundEmails).where(and(eq(inboundEmails.orgId, orgId), names(inboundEmails.payload)));
@@ -86,6 +93,10 @@ export async function eraseTickets(tx: Tx, orgId: string, ids: string[]): Promis
   const inTickets = and(eq(actionProposals.orgId, orgId), inArray(actionProposals.ticketId, ids));
   await tx.update(actionProposals).set({ status: "rejected" }).where(and(inTickets, notInArray(actionProposals.status, ["done", "running"])));
   await tx.update(actionProposals).set({ params: {}, reason: "", candidates: [], result: null }).where(inTickets);
+  const requests = await tx.update(accessRequests).set({
+    reason: "", note: null, state: sql`case when ${accessRequests.state} in ('unconfirmed', 'awaiting_approval', 'approved') then 'expired' else ${accessRequests.state} end` })
+    .where(and(eq(accessRequests.orgId, orgId), inArray(accessRequests.ticketId, ids))).returning({ id: accessRequests.id });
+  if (requests.length) await tx.update(approvals).set({ comment: null }).where(and(eq(approvals.orgId, orgId), inArray(approvals.accessRequestId, requests.map((r) => r.id))));
   // Briefs on other tickets may quote these.
   await tx.update(handoffBriefs).set({ content: sql`jsonb_set(${handoffBriefs.content}, '{evidence}', coalesce(
       (select jsonb_agg(e) from jsonb_array_elements(${handoffBriefs.content}->'evidence') e where not e->>'sourceId' = any(${sql.param(ids)}::text[])), '[]'))` })

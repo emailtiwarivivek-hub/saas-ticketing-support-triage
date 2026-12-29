@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { and, desc, eq, gt, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, ne, not, sql } from "drizzle-orm";
 import { isMember } from "../auth/orgs";
 import { accounts, attachments, auditEvents, contacts, drafts, messages, ticketCounters, tickets, triageResults } from "../db/schema";
 import type { Tx } from "../db/tenant";
@@ -10,6 +10,7 @@ import { editRatio } from "./edit-ratio";
 import { AI_NOTICE, AUTO_NOTICE } from "./ai-notice";
 import { audit, type Actor } from "./audit";
 import { ConflictError, NotFoundError } from "./errors";
+import { maskSecrets } from "./mask";
 import { mayBeThanks, recordResolution, startResolution } from "./resolution";
 import { applyStatus, changePriority, startSla, type SlaState } from "./sla";
 import { nextStatus } from "./status";
@@ -26,7 +27,7 @@ export async function createTicket(tx: Tx, orgId: string, input: {
 }): Promise<{ ticketId: string; messageId: string }> {
   const { now } = input;
   const contactId = await saveContact(tx, orgId, input.contactEmail, input.contactName);
-  const { id: ticketId, number, ...sla } = await insertTicket(tx, orgId, { subject: input.subject, contactId, status: "new", now });
+  const { id: ticketId, number, ...sla } = await insertTicket(tx, orgId, { subject: maskSecrets(input.subject), contactId, status: "new", now });
   const messageId = await saveCustomerMessage(tx, orgId, ticketId, contactId, input.message, now);
   await enqueue(tx, "sla-check", { orgId, ticketId, kind: "first_response" }, { startAfter: sla.firstResponseDueAt });
   await enqueue(tx, "sla-check", { orgId, ticketId, kind: "resolution" }, { startAfter: sla.resolutionDueAt });
@@ -83,9 +84,9 @@ export async function replyToTicket(tx: Tx, orgId: string, input: {
   const inTicket = and(eq(messages.orgId, orgId), eq(messages.ticketId, ticketId));
   const [seen] = await tx.select({ seq: messages.seq }).from(messages)
     .where(and(inTicket, eq(messages.id, input.lastSeenMessageId)));
-  // A colleague's note does not change what the customer should be told; anything else might.
+  // A colleague's note, or a fixed text from us, does not change what the customer should be told; anything else might.
   const newer = seen && await tx.select({ id: messages.id }).from(messages)
-    .where(and(inTicket, gt(messages.seq, seen.seq), ne(messages.kind, "note"))).limit(1);
+    .where(and(inTicket, gt(messages.seq, seen.seq), ne(messages.kind, "note"), not(and(eq(messages.kind, "reply"), messages.isAutomated)!))).limit(1);
   if (!newer || newer.length) throw new ConflictError();
   if (ticket.externalClosed) throw new ConflictError();
 
@@ -250,7 +251,7 @@ async function saveCustomerMessage(
   next: "run-agent" | "check-thanks" = "run-agent",
 ): Promise<string> {
   const [{ id }] = await tx.insert(messages).values({
-    orgId, ticketId, kind: "inbound", contactId, bodyText: m.bodyText,
+    orgId, ticketId, kind: "inbound", contactId, bodyText: maskSecrets(m.bodyText),
     emailMessageId: m.emailMessageId, isAutomated: m.isAutomated, createdAt: now,
   }).returning({ id: messages.id });
   if (m.attachments.length)

@@ -27,6 +27,12 @@ export async function requireMember(): Promise<Member> {
   return { userId: session.user.id, orgId: current.organizationId, role: strongestRole(current.role) };
 }
 
+/** Whether the visitor is signed in with this address, in any organisation or none. */
+export async function isSignedInAs(email: string): Promise<boolean> {
+  const user = (await auth.api.getSession({ headers: await headers() }))?.user;
+  return user?.emailVerified === true && user.email.toLowerCase() === email.toLowerCase();
+}
+
 /** Whether the signed-in person needs a code from their phone to sign in. */
 export async function hasTwoFactor(): Promise<boolean> {
   const session = await auth.api.getSession({ headers: await headers() });

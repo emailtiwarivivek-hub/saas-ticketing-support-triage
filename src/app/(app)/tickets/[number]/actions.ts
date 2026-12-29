@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireMember, type Member } from "../../../../auth/session";
+import { AccessError, assignApprover, markProvisioned, requestAccess } from "../../../../core/access";
 import { decide, linkInstead, PolicyError, retryProposal } from "../../../../core/actions";
 import { stopAutoSend } from "../../../../core/auto-send";
 import { ConflictError, NotFoundError } from "../../../../core/errors";
@@ -28,7 +29,7 @@ async function run<T>(
     await withTenant(me.orgId, (tx) => fn(tx, me, parsed.data));
   } catch (e) {
     if (e instanceof ConflictError) { revalidatePath("/tickets/[number]", "page"); return { error: conflict }; }
-    if (e instanceof NotFoundError || e instanceof PolicyError) return { error: e.message };
+    if (e instanceof NotFoundError || e instanceof PolicyError || e instanceof AccessError) return { error: e.message };
     throw e;
   }
   revalidatePath("/tickets/[number]", "page");
@@ -85,6 +86,25 @@ export async function linkInsteadAction(input: { proposalId: string; externalId:
 export async function retryProposalAction(input: { proposalId: string }) {
   return run(z.object({ proposalId: z.uuid() }), input, "This is already being tried again.",
     (tx, me, i) => retryProposal(tx, me.orgId, i.proposalId, me));
+}
+
+const ACCESS_CHANGED = "This request changed meanwhile. Check it, then try again.";
+
+export async function requestAccessAction(input: { ticketId: string; systemId: string; level: string; reason: string; expiresOn: string | null }) {
+  return run(z.object({ ticketId, systemId: z.uuid("Choose the access."), level: z.string(), reason: z.string().max(1000), expiresOn: z.iso.date().nullable() }), input, ACCESS_CHANGED,
+    async (tx, me, { ticketId, ...details }) => {
+      if (!await requestAccess(tx, me.orgId, ticketId, null, details, { type: "user", id: me.userId }, new Date())) throw new AccessError("This is already requested.");
+    });
+}
+
+export async function assignApproverAction(input: { requestId: string; email: string }) {
+  return run(z.object({ requestId: z.uuid(), email: z.string().max(320) }), input, ACCESS_CHANGED,
+    (tx, me, i) => assignApprover(tx, me.orgId, i.requestId, i.email, me, new Date()));
+}
+
+export async function provisionAction(input: { requestId: string; note: string }) {
+  return run(z.object({ requestId: z.uuid(), note: z.string().max(1000).transform((s) => s.replaceAll("\0", "")) }), input, ACCESS_CHANGED,
+    (tx, me, i) => markProvisioned(tx, me.orgId, i.requestId, me, i.note, new Date()));
 }
 
 export async function retryDeliveryAction(input: { messageId: string }) {

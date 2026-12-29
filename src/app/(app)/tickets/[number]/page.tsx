@@ -1,12 +1,14 @@
 import { notFound } from "next/navigation";
 import { listMembers } from "../../../../auth/orgs";
 import { requireMember } from "../../../../auth/session";
+import { listSystems } from "../../../../core/directory";
 import { getPack } from "../../../../core/pack";
 import { getTicket, type TicketDetail } from "../../../../core/queries";
 import { withTenant } from "../../../../db/tenant";
 import { typeLabel } from "../../../../packs/registry";
 import { REASON_LABELS } from "../../../../packs/types";
 import { AutoRefresh, LocalTime } from "../../live";
+import { AccessPanel } from "./access-panel";
 import { Brief } from "./draft-panel";
 import { SendAgain, TicketControls } from "./controls";
 import { ProposalCard } from "./proposal-card";
@@ -23,7 +25,8 @@ export default async function Ticket({ params }: PageProps<"/tickets/[number]">)
   const me = await requireMember();
   const { number } = await params;
   if (!/^\d{1,9}$/.test(number)) notFound();
-  const [ticket, pack] = await withTenant(me.orgId, async (tx) => [await getTicket(tx, me.orgId, Number(number)), await getPack(tx, me.orgId)] as const);
+  const [ticket, pack, systems] = await withTenant(me.orgId, async (tx) =>
+    [await getTicket(tx, me.orgId, Number(number)), await getPack(tx, me.orgId), await listSystems(tx, me.orgId)] as const);
   if (!ticket) notFound();
   const members = await listMembers(me.orgId);
   const author = (m: TicketDetail["messages"][number]) => {
@@ -37,6 +40,11 @@ export default async function Ticket({ params }: PageProps<"/tickets/[number]">)
   const types = pack.ticketTypes.map(({ key, label }) => ({ key, label }));
   // Sorted before the organisation changed what kind of team it is.
   if (ticket.type && !types.some((t) => t.key === ticket.type)) types.push({ key: ticket.type, label: typeLabel(ticket.type) });
+  const { requester } = ticket;
+  const who = !pack.directory ? null : requester.denied ? "The employee says that they did not write this. Someone may be using their address."
+    : !requester.employee ? "This address is not in the list of employees." : !requester.employee.active ? "This person has left the company."
+    : requester.state === "verified" ? "The employee confirmed that this is from them." : requester.asked ? "We asked the employee to confirm that this is from them. They have not answered yet."
+    : "From an employee's address. Nobody has confirmed that they wrote it.";
   const inZendesk = ticket.source === "zendesk";
   // A ticket from Zendesk can consist of notes only.
   const latest = ticket.messages.findLast((m) => m.kind !== "note");
@@ -47,6 +55,7 @@ export default async function Ticket({ params }: PageProps<"/tickets/[number]">)
       <header className="space-y-3">
         <h1 className="text-2xl font-semibold wrap-anywhere">#{ticket.number} {ticket.subject}</h1>
         <p>{ticket.contact.name}, {ticket.contact.email}</p>
+        {who && <p className={requester.state === "unknown" ? "error" : ""}>{who}</p>}
         {ticket.zendeskUrl && <p>From Zendesk. <a className="link" href={ticket.zendeskUrl} target="_blank" rel="noreferrer">Open it there</a></p>}
         {ticket.externalClosed && <p role="status">This ticket is closed or gone in Zendesk, so nothing can be sent. If the customer needs more, start a follow-up in Zendesk.</p>}
         <TicketControls ticketId={ticket.id} status={ticket.status} priority={ticket.priority}
@@ -83,6 +92,8 @@ export default async function Ticket({ params }: PageProps<"/tickets/[number]">)
       </ol>
       {!ticket.draft && latest?.kind === "inbound" && (ticket.brief || ticket.escalationReasons.length > 0) &&
         <Brief brief={ticket.brief} reasons={ticket.escalationReasons.map((r) => REASON_LABELS[r])} />}
+      {(ticket.access || (pack.directory && ticket.type === "access_request" && requester.employee?.active)) &&
+        <AccessPanel ticketId={ticket.id} access={ticket.access} systems={systems.map(({ id, name, accessLevels }) => ({ id, name, accessLevels }))} />}
       {ticket.proposals.map((p) => <ProposalCard key={p.id} proposal={p} />)}
       {!ticket.externalClosed && latest && <ReplyForm ticketId={ticket.id} latestMessageId={latest.id} draft={ticket.draft} inZendesk={inZendesk} />}
     </main>

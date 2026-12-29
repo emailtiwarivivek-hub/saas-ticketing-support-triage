@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Project root is `C:\Users\vivek\saas-ai-products\support-desk`; paths below are relative to it. Scripts must run on Windows.
+- Project root is `C:\Users\vivek\Documents\saas-ai-products\support-desk`; paths below are relative to it. Scripts must run on Windows.
 - No AI code in this milestone, and never any in `src/core/`.
 - Row-level security is enabled **and forced** on every table in the `app` schema.
 - Organisation IDs come from the session or the inbound address, never from form or URL input.

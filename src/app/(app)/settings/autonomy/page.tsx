@@ -44,6 +44,7 @@ export default async function Autonomy() {
         </form>
       )}
       <p className="text-sm">This decides the ticket types, the rules for passing tickets to a person, and what the AI can look up. Earlier tickets keep their type.</p>
+      {pack.directory && <p>For this kind of team, keep the lists of <Link className="link" href="/settings/employees">employees</Link> and <Link className="link" href="/settings/systems">systems</Link>. Confirming and approving access starts once “Access request” shows drafts.</p>}
       <p>Start with “Only compare”, and turn on drafts for a ticket type once <Link className="link" href="/results/drafts">the comparison</Link> looks good. Some types can later be answered without a person, after enough drafts were good.</p>
       {types.some((t) => t.mode === "auto") && (
         <form action={stopAllAction} className="flex flex-wrap items-center gap-3">

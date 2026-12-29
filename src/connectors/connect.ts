@@ -1,5 +1,7 @@
 import type { ConnectionSettings, Provider } from "../db/schema";
 import type { Credentials } from "./credentials";
+import { readSite } from "./jira/api";
+import * as jira from "./jira/oauth";
 import { readWorkspace } from "./linear/client";
 import { withTenant } from "../db/tenant";
 import { enqueue } from "../worker/queue";
@@ -36,6 +38,15 @@ export const CONNECTORS: Connector[] = [
       const credentials = await linear.exchangeCode(answer.get("code")!);
       return credentials && { credentials, ...await readWorkspace(credentials.accessToken) };
     },
+  },
+  {
+    provider: "jira",
+    about: "The same with Jira Cloud. If Linear is connected too, new issues go to Linear.",
+    without: "Tickets keep their links to issues, but customers will not be listed when an issue is fixed.",
+    configured: jira.jiraIsConfigured,
+    account: { label: "Your Jira address", example: "acme.atlassian.net", read: readSite },
+    authorizeUrl: jira.authorizeUrl,
+    connect: (answer, site) => jira.connect(answer.get("code")!, site),
   },
   {
     provider: "zendesk",

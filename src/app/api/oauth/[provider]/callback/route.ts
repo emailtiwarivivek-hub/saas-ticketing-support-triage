@@ -1,7 +1,7 @@
 import { requireMember } from "../../../../../auth/session";
 import { connectorFor } from "../../../../../connectors/connect";
 import { saveConnection } from "../../../../../connectors/connections";
-import { ConnectedElsewhereError, NotAdminError, ServiceUnavailableError } from "../../../../../connectors/errors";
+import { ConnectedElsewhereError, NotAdminError, ServiceUnavailableError, WrongAccountError } from "../../../../../connectors/errors";
 import { serviceFor } from "../../../../../connectors/services";
 import { takeLookup } from "../../../../../db/org-lookup";
 import { withTenant } from "../../../../../db/tenant";
@@ -29,6 +29,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ prov
     await connector.start?.(me.orgId, id);
   } catch (e) {
     if (e instanceof ConnectedElsewhereError) return back("taken");
+    if (e instanceof WrongAccountError) return back("account");
     if (e instanceof NotAdminError) return back("admin");
     if (e instanceof ServiceUnavailableError) return back("unavailable");
     throw e;

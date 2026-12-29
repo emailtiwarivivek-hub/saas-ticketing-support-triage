@@ -31,6 +31,11 @@ export const schema = z
     LINEAR_CLIENT_ID: z.string().optional(),
     LINEAR_CLIENT_SECRET: z.string().optional(),
     LINEAR_WEBHOOK_SECRET: z.string().optional(),
+    // Changed only by tests, which use a stand-in for Jira.
+    JIRA_AUTH_URL: z.url().default("https://auth.atlassian.com"),
+    JIRA_API_URL: z.url().default("https://api.atlassian.com"),
+    JIRA_CLIENT_ID: z.string().optional(),
+    JIRA_CLIENT_SECRET: z.string().optional(),
     // Changed only by tests, which use a stand-in for Zendesk.
     ZENDESK_API_URL: z.string().default("https://{subdomain}.zendesk.com"),
     ZENDESK_CLIENT_ID: z.string().optional(),
@@ -47,6 +52,9 @@ export const schema = z
   })
   .refine((e) => !e.LINEAR_CLIENT_ID || (e.LINEAR_CLIENT_SECRET && e.LINEAR_WEBHOOK_SECRET && e.CREDENTIALS_KEYS.length), {
     message: "LINEAR_CLIENT_ID also needs LINEAR_CLIENT_SECRET, LINEAR_WEBHOOK_SECRET and CREDENTIALS_KEYS",
+  })
+  .refine((e) => !e.JIRA_CLIENT_ID || (e.JIRA_CLIENT_SECRET && e.CREDENTIALS_KEYS.length), {
+    message: "JIRA_CLIENT_ID also needs JIRA_CLIENT_SECRET and CREDENTIALS_KEYS",
   })
   .refine((e) => !e.ZENDESK_CLIENT_ID || (e.ZENDESK_CLIENT_SECRET && e.CREDENTIALS_KEYS.length), {
     message: "ZENDESK_CLIENT_ID also needs ZENDESK_CLIENT_SECRET and CREDENTIALS_KEYS",

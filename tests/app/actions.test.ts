@@ -1,9 +1,11 @@
 import * as actions from "../../src/app/(app)/tickets/[number]/actions";
+import * as employeeActions from "../../src/app/(app)/settings/employees/actions";
+import * as systemActions from "../../src/app/(app)/settings/systems/actions";
 import { GET } from "../../src/app/api/attachments/[id]/route";
 import { addCustomerMessage, createTicket } from "../../src/core/tickets";
 import { attachments, messages } from "../../src/db/schema";
 import { withTenant } from "../../src/db/tenant";
-import { createOrg, signedInUser } from "../helpers/auth";
+import { createOrg, joinOrg, signedInUser } from "../helpers/auth";
 import { resetDb } from "../helpers/db";
 
 const request = vi.hoisted(() => ({ headers: new Headers() }));
@@ -28,10 +30,24 @@ const attachmentOf = async (orgId: string) =>
 beforeEach(async () => { await resetDb(); request.headers = new Headers(); });
 
 test("every server action and download rejects a signed-out caller", async () => {
-  expect(Object.keys(actions)).toHaveLength(9);
+  expect(Object.keys(actions)).toHaveLength(12);
   for (const action of Object.values(actions))
     await expect((action as (i: unknown) => Promise<unknown>)({})).rejects.toThrow("redirect /sign-in");
   await expect(download(crypto.randomUUID())).rejects.toThrow("redirect /sign-in");
+});
+
+test("only admins can change employees and systems", async () => {
+  const system = new FormData();
+  system.set("name", "Wiki"); system.set("levels", "Read"); system.set("owner", "");
+  const all = [() => employeeActions.previewAction("x"), () => employeeActions.importAction("x", true), () => systemActions.saveSystemAction({}, system)];
+  expect(all).toHaveLength(Object.keys(employeeActions).length + Object.keys(systemActions).length);
+  for (const run of all) await expect(run()).rejects.toThrow("redirect /sign-in");
+  const owner = await signIn("acme");
+  request.headers = (await joinOrg(owner, owner.orgId, "m@acme.com", "member")).headers;
+  for (const run of all) await expect(run()).rejects.toThrow(/permission/);
+  request.headers = owner.headers;
+  expect(await systemActions.saveSystemAction({}, system)).toEqual({ saved: true });
+  expect(await systemActions.saveSystemAction({}, system)).toEqual({ error: "There is already a system with this name." });
 });
 
 test("a reply is saved; empty and conflicting ones are rejected", async () => {

@@ -12,10 +12,10 @@ export type Citation = { start: number; end: number; chunkId: string; quotedText
 export type Investigation = { body: string | null; citations: Citation[]; toolCalls: number; sources: Source[] };
 
 export async function investigate(
-  client: ModelClient, pack: Pack, ticket: TicketContext, extra: { tools: string[]; candidates?: ExternalIssue[] } = { tools: [] },
+  client: ModelClient, pack: Pack, ticket: TicketContext, extra: { tools?: string[]; candidates?: ExternalIssue[]; internal?: boolean; without?: string[] } = {},
 ): Promise<Investigation> {
-  const scope: ToolScope = { orgId: ticket.orgId, ticketId: ticket.ticketId, contactId: ticket.contactId, candidates: extra.candidates };
-  const allowed = [...pack.tools, ...extra.tools], tools = toolDefinitions(allowed);
+  const scope: ToolScope = { orgId: ticket.orgId, ticketId: ticket.ticketId, contactId: ticket.contactId, candidates: extra.candidates, internal: extra.internal };
+  const allowed = [...pack.tools, ...extra.tools ?? []].filter((t) => !extra.without?.includes(t)), tools = toolDefinitions(allowed);
   const contents: Content[] = userSays(conversation(ticket));
   const sources = new Map<string, Source>();
   let toolCalls = 0;

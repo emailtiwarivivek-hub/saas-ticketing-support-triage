@@ -65,11 +65,15 @@ export async function chooseTeam(orgId: string, userId: string, connectionId: st
   });
 }
 
+export async function changeSettings(tx: Tx, orgId: string, connectionId: string, change: Partial<ConnectionSettings>): Promise<void> {
+  const [row] = await tx.select().from(connections).where(byId(orgId, connectionId)).for("update");
+  if (!row) throw new NotFoundError("Connection");
+  await tx.update(connections).set({ settings: { ...row.settings, ...change } }).where(byId(orgId, connectionId));
+}
+
 export async function setAsking(orgId: string, userId: string, connectionId: string, askWhenSolved: boolean): Promise<void> {
   await withTenant(orgId, async (tx) => {
-    const [row] = await tx.select().from(connections).where(byId(orgId, connectionId)).for("update");
-    if (!row) throw new NotFoundError("Connection");
-    await tx.update(connections).set({ settings: { ...row.settings, askWhenSolved } }).where(byId(orgId, connectionId));
+    await changeSettings(tx, orgId, connectionId, { askWhenSolved });
     await audit(tx, orgId, null, { type: "user", id: userId }, "connection.asking_changed", { connectionId, askWhenSolved });
   });
 }

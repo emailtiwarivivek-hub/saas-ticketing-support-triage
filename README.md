@@ -59,6 +59,7 @@ Customers can also write through the public form at `/form/{organisation}`.
 | `AI_MONTHLY_LIMIT_USD` | The most all organisations together may spend on AI in a month. $100 unless set. |
 | `CREDENTIALS_KEYS` | Encrypts the access of connected services: `openssl rand -base64 32`. To change it, add the new key after a comma. |
 | `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET`, `LINEAR_WEBHOOK_SECRET` | Optional, see Linear below |
+| `JIRA_CLIENT_ID`, `JIRA_CLIENT_SECRET` | Optional, see Jira below |
 | `ZENDESK_CLIENT_ID`, `ZENDESK_CLIENT_SECRET`, `ZENDESK_MARKETPLACE_*` | Optional, see Zendesk below |
 | `EMAIL_MODE` | `file` or `postmark` |
 | `POSTMARK_SERVER_TOKEN` | Needed when `EMAIL_MODE=postmark` |
@@ -98,6 +99,19 @@ Optional. It links bug reports to one engineering issue and lists the affected c
 
 This has only been tested against a stand-in for Linear, not the real service.
 
+## Jira
+
+Optional, and used like Linear. If both are connected, new issues go to Linear.
+
+1. Create an OAuth 2.0 app at https://developer.atlassian.com/console/myapps/ with the callback URL `{APP_URL}/api/oauth/jira/callback`. Give it the Jira API permissions `read:jira-work`, `write:jira-work` and `manage:jira-webhook`.
+2. Put its client ID and secret in `.env`, then restart the app and worker.
+3. An owner or admin connects under Connections and chooses the project for new issues.
+4. Our webhook is added by itself and renewed when 10 of its 30 days remain. **While the app is private, Jira sends webhooks only if the app's owner made the connection.** Turn on sharing for the app before connecting others. A daily check finds what webhooks miss.
+
+If the project requires a field that we do not fill in, creating an issue fails and names the field.
+
+This has only been tested against a stand-in for Jira, not the real service.
+
 ## Zendesk
 
 Optional. A team keeps working in Zendesk. Its tickets are copied here, suggested replies appear there as private notes, and approved replies are sent by Zendesk. Zendesk's own timers and email rules stay in charge.
@@ -110,6 +124,16 @@ Optional. A team keeps working in Zendesk. Its tickets are copied here, suggeste
 A reply is not sent if someone wrote to the customer in Zendesk meanwhile. Files stay in Zendesk; only their names are shown here.
 
 This has only been tested against a stand-in for Zendesk, not the real service.
+
+## Internal IT teams
+
+Choose "Internal IT" under AI. Then upload the full list of employees, and add the systems they can ask for. Both are linked from that page.
+
+- Someone who asks for access gets a link to confirm it. Then their manager must approve, and for a sensitive system its owner too. An approver needs the link and a separate code; for sensitive systems they must also sign in with the address in the list.
+- We never grant access. IT sets it up and says so on the ticket. Temporary access opens a new ticket on its last day.
+- IT hears about a request nobody answers after 2 days, and it ends after 7.
+- Articles marked "Only employees" are used only for people who confirmed that they wrote the message.
+- Passwords, one-time codes and card numbers are removed from messages before they are stored, for every kind of team. This looks for common wordings, so it can miss some.
 
 ## Who sees AI drafts
 

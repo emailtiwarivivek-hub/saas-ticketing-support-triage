@@ -1,4 +1,5 @@
 import { activeConnection } from "./connections";
+import { JiraTracker } from "./jira/client";
 import { LinearTracker } from "./linear/client";
 
 export type ExternalIssue = { externalId: string; key: string; url: string; title: string; state: "open" | "completed" | "cancelled" };
@@ -13,9 +14,13 @@ export interface IssueTracker {
   showTicketCount(externalId: string, count: number, url: string): Promise<void>;
 }
 
-/** Null when nothing is connected, the connection needs attention, or no team is chosen. */
-export async function getTracker(orgId: string): Promise<IssueTracker | null> {
-  const connection = await activeConnection(orgId, "linear");
-  const teamId = connection?.settings.teamId;
-  return connection && teamId ? new LinearTracker(orgId, connection.id, teamId) : null;
+/** Every tracker that works: not those that need attention, or where no team is chosen. */
+export async function listTrackers(orgId: string): Promise<IssueTracker[]> {
+  const linear = await activeConnection(orgId, "linear"), jira = await activeConnection(orgId, "jira");
+  return [
+    ...(linear?.settings.teamId ? [new LinearTracker(orgId, linear.id, linear.settings.teamId)] : []),
+    ...(jira?.settings.teamId ? [new JiraTracker(orgId, jira, jira.settings.teamId)] : []),
+  ];
 }
+/** Where new issues go: Linear if both are connected. */
+export const getTracker = async (orgId: string): Promise<IssueTracker | null> => (await listTrackers(orgId))[0] ?? null;

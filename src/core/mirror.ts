@@ -5,6 +5,7 @@ import type { Tx } from "../db/tenant";
 import { enqueue } from "../worker/queue";
 import { audit } from "./audit";
 import { getMode } from "./autonomy";
+import { maskSecrets } from "./mask";
 import { mayBeThanks } from "./resolution";
 import { applyStatus } from "./sla";
 import { insertTicket, saveChanges, saveContact, supersedeDrafts } from "./tickets";
@@ -41,7 +42,7 @@ export async function saveExternalTicket(tx: Tx, orgId: string, input: {
     // What was already finished before we were connected is history. Anything newer goes through the usual steps below.
     const status = theirs.createdAt < startedAt ? theirs.status : "new";
     ours = await insertTicket(tx, orgId, {
-      subject: theirs.subject, contactId, status, now: theirs.createdAt, source: "zendesk", connectionId, externalId,
+      subject: maskSecrets(theirs.subject), contactId, status, now: theirs.createdAt, source: "zendesk", connectionId, externalId,
       ...(status === "solved" && { solvedAt: theirs.updatedAt }),
     });
     await audit(tx, orgId, ours.id, zendesk, "ticket.created", { number: ours.number });
@@ -57,7 +58,7 @@ export async function saveExternalTicket(tx: Tx, orgId: string, input: {
     const [{ id }] = await tx.insert(messages).values({
       orgId, ticketId, contactId, externalId: c.externalId, createdAt: c.createdAt,
       kind: !c.public ? "note" : c.isStaff ? "reply" : "inbound",
-      bodyText: [c.body, ...c.files.map((f) => `[File in Zendesk: ${f}]`)].join("\n").replaceAll("\0", "").trim(),
+      bodyText: maskSecrets([c.body, ...c.files.map((f) => `[File in Zendesk: ${f}]`)].join("\n").replaceAll("\0", "").trim()),
       ...(c.isStaff && { externalAuthor: c.author.name, delivery: "sent" as const }),
     }).returning({ id: messages.id });
     added.push({ id, from: c });
@@ -65,7 +66,7 @@ export async function saveExternalTicket(tx: Tx, orgId: string, input: {
   const newPublic = added.filter((a) => a.from.public), fromCustomer = newPublic.filter((a) => !a.from.isStaff);
   if (newPublic.length) await supersedeDrafts(tx, orgId, ticketId);
 
-  await tx.update(tickets).set({ subject: theirs.subject, externalUpdatedAt: theirs.updatedAt, externalClosed: theirs.closed }).where(thisTicket);
+  await tx.update(tickets).set({ subject: maskSecrets(theirs.subject), externalUpdatedAt: theirs.updatedAt, externalClosed: theirs.closed }).where(thisTicket);
   const firstRespondedAt = ours.firstRespondedAt ?? theirs.comments.find((c) => c.public && c.isStaff)?.createdAt ?? null;
   const waiting = fromCustomer.filter((a) => a.from.createdAt >= startedAt).at(-1);
   let { status } = theirs, statusFrom = ours.statusFrom;

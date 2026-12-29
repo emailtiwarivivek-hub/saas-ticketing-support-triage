@@ -10,6 +10,7 @@ const RESULTS: Record<string, (label: string) => string> = {
   declined: (s) => `${s} was not connected, because access was declined.`,
   expired: () => "That connection link was no longer valid. Please try again.",
   taken: (s) => `This ${s} account is already connected to another organisation here.`,
+  account: (s) => `${s} was not connected, because you allowed another account than the one you entered.`,
   admin: (s) => `${s} was not connected. Someone who is an admin there must do it.`,
   unavailable: (s) => `${s} did not answer. Please try again in a few minutes.`,
 };

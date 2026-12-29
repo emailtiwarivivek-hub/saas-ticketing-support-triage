@@ -4,11 +4,14 @@ import { jsonSchema } from "../client";
 import { findSimilarTickets } from "./find-similar";
 import { getAccount } from "./get-account";
 import type { ExternalIssue } from "../../connectors/issue-tracker";
+import { listSystemsTool } from "./list-systems";
 import { proposeAction } from "./propose-action";
 import { searchKnowledgeTool } from "./search-knowledge";
 
 /** Always built by the server, never from anything the model wrote. */
-export type ToolScope = { orgId: string; ticketId: string; contactId: string; candidates?: ExternalIssue[] };
+export type ToolScope = { orgId: string; ticketId: string; contactId: string;
+  /** Whether articles meant only for employees may be used. */
+  internal?: boolean; candidates?: ExternalIssue[] };
 /** Something a tool showed the model. `passages` are the parts a draft can cite. */
 export type Source = {
   id: string; kind: "knowledge" | "account" | "similar"; label: string; text: string; passages?: { id: string; text: string }[];
@@ -18,7 +21,7 @@ export type AgentTool<I> = {
   name: string; description: string; input: z.ZodType<I>; run(scope: ToolScope, input: I): Promise<ToolResult>;
 };
 
-const TOOLS = [searchKnowledgeTool, getAccount, findSimilarTickets, proposeAction] as AgentTool<unknown>[];
+const TOOLS = [searchKnowledgeTool, getAccount, findSimilarTickets, listSystemsTool, proposeAction] as AgentTool<unknown>[];
 const allowed = (names: string[]) => TOOLS.filter((t) => names.includes(t.name));
 
 export const toolDefinitions = (names: string[]): FunctionDeclaration[] => allowed(names).map((t) =>

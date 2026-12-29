@@ -86,6 +86,10 @@ services:
         sync: false
       - key: LINEAR_WEBHOOK_SECRET
         sync: false
+      - key: JIRA_CLIENT_ID
+        sync: false
+      - key: JIRA_CLIENT_SECRET
+        sync: false
       - key: ZENDESK_CLIENT_ID
         sync: false
       - key: ZENDESK_CLIENT_SECRET
@@ -124,6 +128,10 @@ services:
         fromService: { type: web, name: support-desk-app, envVarKey: LINEAR_CLIENT_SECRET }
       - key: LINEAR_WEBHOOK_SECRET
         fromService: { type: web, name: support-desk-app, envVarKey: LINEAR_WEBHOOK_SECRET }
+      - key: JIRA_CLIENT_ID
+        fromService: { type: web, name: support-desk-app, envVarKey: JIRA_CLIENT_ID }
+      - key: JIRA_CLIENT_SECRET
+        fromService: { type: web, name: support-desk-app, envVarKey: JIRA_CLIENT_SECRET }
       - key: ZENDESK_CLIENT_ID
         fromService: { type: web, name: support-desk-app, envVarKey: ZENDESK_CLIENT_ID }
       - key: ZENDESK_CLIENT_SECRET

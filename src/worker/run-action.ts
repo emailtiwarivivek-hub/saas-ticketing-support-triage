@@ -37,7 +37,7 @@ export async function runAction({ orgId, proposalId }: Jobs["run-action"], lastA
     result = existing ?? await action.execute(ctx, params, p.idempotencyKey);
   } catch (e) {
     if (!checking && e instanceof ConnectionLostError) return finish("failed", { problem: "The connected service needs to be connected again." });
-    if (!checking && e instanceof ServiceRejectedError) return finish("failed", { problem: "The connected service did not accept this." });
+    if (!checking && e instanceof ServiceRejectedError) return finish("failed", { problem: e.detail ?? "The connected service did not accept this." });
     // The request may have arrived even though no answer came back.
     if (lastAttempt || e instanceof ConnectionLostError) await finish("unknown", null);
     throw e;

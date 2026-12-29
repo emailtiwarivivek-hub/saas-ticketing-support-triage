@@ -10,7 +10,11 @@ export const REASON_LABELS: Record<EscalationReason, string> = {
   unverified: "we do not know who wrote this", payment_dispute: "payment dispute", product_safety: "a product may be unsafe",
 };
 /** `escalate`: a person always handles this type, for that reason. */
-export type TicketType = { key: string; label: string; description: string; canAutoSend: boolean; escalate?: EscalationReason };
+export type TicketType = { key: string; label: string; description: string; canAutoSend: boolean; escalate?: EscalationReason;
+  /** Only for someone whose identity is certain. Needs `directory`. */
+  identity?: true;
+  /** A fixed text that an employee gets at once. Not written by AI. */
+  notice?: string };
 
 /** What differs between kinds of support team. */
 export interface Pack {
@@ -19,6 +23,8 @@ export interface Pack {
   /** Completes "You sort support tickets for". */
   audience: string;
   ticketTypes: TicketType[];
+  /** The people who write are employees, listed in core/directory.ts. */
+  directory?: true;
   escalationPatterns: { reason: EscalationReason; pattern: RegExp }[];
   /** What the model may escalate for, and when. */
   escalations: Partial<Record<EscalationReason, string>>;

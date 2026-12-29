@@ -5,9 +5,11 @@ import type { Citation } from "../agent/investigate";
 import { attachments, connections, contacts, drafts, handoffBriefs, issueLinks, issues, messages, tickets, triageResults } from "../db/schema";
 import type { Tx } from "../db/tenant";
 import type { EscalationReason } from "../packs/types";
+import { accessFor } from "./access";
 import { getMode } from "./autonomy";
 import { showEmail } from "./mirror";
 import { openProposals } from "./actions";
+import { requesterOf } from "./requester";
 import { latestResolution } from "./resolution";
 import type { Priority, Status } from "./types";
 
@@ -90,6 +92,7 @@ export async function getTicket(tx: Tx, orgId: string, number: number) {
   return {
     ...row.ticket, resolution: resolution?.state ?? null, contact: { ...row.contact, email: showEmail(row.contact.email) },
     zendeskUrl: row.zendesk && row.ticket.externalId ? `https://${row.zendesk}.zendesk.com/agent/tickets/${row.ticket.externalId}` : null,
+    access: await accessFor(tx, orgId, row.ticket.id), requester: await requesterOf(tx, orgId, row.ticket.id),
     proposals, issues: linked,
     // In shadow mode drafts are only for the comparison page.
     draft: draft && await getMode(tx, orgId, row.ticket.type) !== "shadow" ? draft : null, brief: brief?.content ?? null, escalationReasons: (triage?.reasons ?? []) as EscalationReason[],

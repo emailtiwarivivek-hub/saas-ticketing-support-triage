@@ -6,12 +6,12 @@ import { e2eEnv } from "./env";
 const env = e2eEnv();
 const started = Date.now();
 
-/** Waits for the newest email this run sent to `to`. */
-export async function emailTo(to: string): Promise<OutgoingEmail> {
+/** Waits for the newest email this run sent to `to`, with `containing` in its subject or text. */
+export async function emailTo(to: string, containing = ""): Promise<OutgoingEmail> {
   let found: OutgoingEmail | undefined;
   await expect(() => {
     found = readdirSync(".outbox").sort().filter((f) => Number(f.split("-")[0]) >= started)
-      .map((f) => JSON.parse(readFileSync(`.outbox/${f}`, "utf8")) as OutgoingEmail).findLast((m) => m.to === to);
+      .map((f) => JSON.parse(readFileSync(`.outbox/${f}`, "utf8")) as OutgoingEmail).findLast((m) => m.to === to && `${m.subject}\n${m.text}`.includes(containing));
     expect(found).toBeDefined();
   }).toPass({ timeout: 20_000 });
   return found!;

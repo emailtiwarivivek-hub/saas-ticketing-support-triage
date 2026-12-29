@@ -56,7 +56,7 @@ Email / web form / Zendesk
 
 ## Technical design
 
-New project: `C:\Users\vivek\saas-ai-products\support-desk\`, with its own git repository.
+New project: `C:\Users\vivek\Documents\saas-ai-products\support-desk\`, with its own git repository.
 
 | Area | Choice |
 |---|---|

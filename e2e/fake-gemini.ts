@@ -10,7 +10,10 @@ type Request = { contents: Content[]; tools?: { functionDeclarations?: { name: s
 function answer({ contents, tools, generationConfig }: Request): ModelAnswer {
   const schema = generationConfig?.responseJsonSchema;
   if (schema) {
-    if ("sentiment" in schema.properties) return json(triaged(JSON.stringify(contents).includes("import crashes") ? { type: "bug", summary: "The import crashes." } : {}));
+    const asked = JSON.stringify(contents);
+    if ("sentiment" in schema.properties) return json(triaged(asked.includes("import crashes") ? { type: "bug", summary: "The import crashes." }
+      : asked.includes("access to the wiki") ? { type: "access_request", summary: "Wants to edit the wiki." } : {}));
+    if ("temporary" in schema.properties) return json({ system: "Wiki", level: "Edit", reason: "I write our onboarding pages", temporary: false, endDate: "" });
     if ("issue" in schema.properties) return json({ reason: "Both describe the import crash.", issue: "1" });
     if ("claims" in schema.properties) return json({ claims: [{ text: "Exports stop at 50,000 rows", supported: true, reason: "Stated in Limits." }] });
     return json(brief({ problem: "Exports fail and the customer is upset.", customerWants: "A call from a person", nextStep: "Offer a call.",

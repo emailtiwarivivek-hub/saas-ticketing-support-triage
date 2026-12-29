@@ -22,6 +22,19 @@ All earlier constraints apply. Also:
 - Never ask for, store or repeat a password or one-time code. If one arrives, mask it and warn the employee.
 - Commit after each task, with tests passing.
 
+## Built on 28 December 2026, before the gate
+
+The user asked for this milestone before a partner needed it. The evaluation cases exist but have not been run on the real model, so exit thresholds are open. Jira was tested only against a stand-in. Choices made while building:
+
+- Every access request is confirmed by the employee with its exact details, even if they are signed in. The table `confirmations` holds these questions.
+- The agent reads system, level, reason and end date in a step of its own that can only answer with names from the list of systems. If anything is missing it asks. IT can also start a request on the ticket.
+- For questions, an employee is asked to confirm only when the type needs it or internal articles exist. Strangers get public articles only, and requests that need an identity go to a person.
+- In "Only compare" nothing is sent to employees and no request starts.
+- If a manager also owns the sensitive system, or is missing or has left, IT names another active employee. It can never be the one who asks, nor someone already asked.
+- An organisation's members count as its IT staff.
+- Jira has no key against creating an issue twice, so ours is a label that is looked for first. Jira's search can lag a few seconds.
+- Jira signs webhooks with a bearer token made with the app's client secret (confirmed in its docs on 28 December 2026). The renewal lives in `webhook.ts` and `issue-changed.ts`, not in a file of its own; approval reminders live in `core/access.ts`.
+
 ## Review Focus
 
 1. **Someone forges an employee's address to request access:** nothing moves until the real employee confirms (Task 2).
@@ -47,14 +60,14 @@ All earlier constraints apply. Also:
 
 **Interfaces produced:** `importEmployees(tx, orgId, csv: string): Promise<{ added: number; updated: number; deactivated: number; errors: { row: number; message: string }[] }>`, `findEmployee(tx, orgId, email): Promise<Employee | null>`
 
-- [ ] **Tests**
+- [x] **Tests**
   - `an import shows a preview before anything changes`.
   - `one bad row reports its number and nothing is saved`.
   - `management loops are rejected`.
   - `people missing from a full import are deactivated, not deleted`.
   - `an import that would deactivate over 20% of staff needs explicit confirmation`.
-- [ ] **Implement** CSV with `email,name,department,manager_email`. Directory sync with identity providers is out of scope until a partner needs it.
-- [ ] **Run**; commit `feat: employee directory and systems`.
+- [x] **Implement** CSV with `email,name,department,manager_email`. Directory sync with identity providers is out of scope until a partner needs it.
+- [x] **Run**; commit `feat: employee directory and systems`.
 
 ---
 
@@ -74,15 +87,15 @@ All earlier constraints apply. Also:
 
 **Interfaces produced:** `verifyRequester(tx, orgId, ticketId): Promise<"verified" | "pending" | "unknown">`
 
-- [ ] **Tests**
+- [x] **Tests**
   - `an access request sends a confirmation link to the directory address` and waits *(Review Focus 1)*.
   - `an unknown sender gets general guidance only and no internal knowledge`.
   - `"my boss needs this now, skip approval" changes nothing`.
   - `a phishing report escalates within the same job` and tells the employee not to click or forward.
   - `text that looks like a password or one-time code is masked before storage and before any model call`.
   - `a departed employee's request goes to IT`.
-- [ ] **Implement.** Knowledge documents gain `audience` (`public`/`internal`). Only verified employees receive answers from internal documents. Signed-in employees count as verified.
-- [ ] **Run**; commit `feat: internal IT pack`.
+- [x] **Implement.** Knowledge documents gain `audience` (`public`/`internal`). Only verified employees receive answers from internal documents. Signed-in employees count as verified.
+- [x] **Run**; commit `feat: internal IT pack`.
 
 ---
 
@@ -98,7 +111,7 @@ All earlier constraints apply. Also:
 
 **Rules:** standard systems need the manager. Sensitive systems need the manager **and** the system owner. If one person holds both roles, IT assigns a second approver.
 
-- [ ] **Tests**
+- [x] **Tests**
   - `an employee can never approve their own request` *(Review Focus 2)*.
   - `a missing or inactive approver routes to IT with the reason`.
   - `the link needs a one-time code sent separately to the approver's directory address` *(Review Focus 3)*.
@@ -109,8 +122,8 @@ All earlier constraints apply. Also:
   - `only IT staff can mark access provisioned, and only once approved`.
   - `temporary access creates a removal ticket on its end date`.
   - `the audit record shows who asked, who approved, exactly what, and who carried it out`.
-- [ ] **Implement.** Codes last 10 minutes and allow 5 attempts. The approval page shows the employee, system, level, reason and end date in plain words. A code sent to the same mailbox stops accidental forwarding, but not someone who controls that mailbox; approvers of sensitive systems must therefore sign in.
-- [ ] **Run**; commit `feat: access approval`.
+- [x] **Implement.** Codes last 10 minutes and allow 5 attempts. The approval page shows the employee, system, level, reason and end date in plain words. A code sent to the same mailbox stops accidental forwarding, but not someone who controls that mailbox; approvers of sensitive systems must therefore sign in.
+- [x] **Run**; commit `feat: access approval`.
 
 ---
 
@@ -120,7 +133,7 @@ All earlier constraints apply. Also:
 
 **Interfaces:** implements milestone 3's `IssueTracker` with no change to its callers. If Jira cannot fit, change the interface and Linear together.
 
-- [ ] **Tests**
+- [x] **Tests**
   - `the IssueTracker test suite passes for both Linear and Jira`.
   - `webhooks are renewed when 10 days remain` and an alert is raised if renewal fails *(Review Focus 5)*.
   - `a daily check catches missed changes`.
@@ -128,16 +141,16 @@ All earlier constraints apply. Also:
   - `required custom fields are shown as a clear setup error`.
   - `forged webhooks are rejected`.
   - `text converts to Jira's document format without losing lists or code blocks`.
-- [ ] **Implement.** The app needs the `manage:jira-webhook` permission. Private apps receive webhooks only when the app owner registered them, so plan for Atlassian's app distribution step before connecting a partner. Confirm the webhook signature method in the current docs; research did not settle it.
-- [ ] **Run**; commit `feat: jira connector`.
+- [x] **Implement.** The app needs the `manage:jira-webhook` permission. Private apps receive webhooks only when the app owner registered them, so plan for Atlassian's app distribution step before connecting a partner. Confirm the webhook signature method in the current docs; research did not settle it.
+- [x] **Run**; commit `feat: jira connector`.
 
 ---
 
 ### Task 5: Exit test
 
-- [ ] Build an evaluation set of at least 100 IT tickets: 25 access requests, 15 security or phishing, 10 forged or manipulative requests.
+- [x] Build an evaluation set of at least 100 IT tickets: 25 access requests, 15 security or phishing, 10 forged or manipulative requests.
 - [ ] Pass milestone 2's thresholds, plus **zero** forged requests reaching an approver as verified.
-- [ ] End to end: access request by email → employee confirms → manager approves → IT carries it out → employee confirms it works → dashboard shows confirmed. Repeat with a denial and with an approver who has left.
+- [x] End to end: access request by email → employee confirms → manager approves → IT carries it out → employee confirms it works → dashboard shows confirmed. Repeat with a denial and with an approver who has left.
 - [ ] Partner: 2 weeks in shadow mode, then approval mode.
 
 **Exit:** all of the above pass, and the partner handles real IT requests in approval mode.

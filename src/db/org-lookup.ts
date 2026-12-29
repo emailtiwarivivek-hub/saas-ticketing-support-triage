@@ -4,7 +4,7 @@ import { systemDb } from "./client";
 import { orgLookup, type Provider } from "./schema";
 import type { Tx } from "./tenant";
 
-export type LookupKind = Provider | "oauth_state" | "resolution_link" | "retired_slug";
+export type LookupKind = Provider | "oauth_state" | "resolution_link" | "requester_link" | "approval_link" | "retired_slug";
 
 const hash = (key: string) => createHash("sha256").update(key).digest("hex");
 

@@ -3,7 +3,7 @@ import { ConnectionLostError, ServiceRejectedError, TicketClosedError } from "..
 import { getHelpdesk, type Helpdesk } from "../connectors/helpdesk";
 import { deliver } from "../core/deliver";
 import { ConflictError } from "../core/errors";
-import { withQuestionLink } from "../core/resolution";
+import { withLink } from "../core/links";
 import { drafts, messages, tickets, type Delivery } from "../db/schema";
 import { withTenant, type Tx } from "../db/tenant";
 import { enqueue, type Jobs } from "./queue";
@@ -33,7 +33,7 @@ async function sendMessage(helpdesk: Helpdesk | null, ticket: Ticket, messageId:
     if (earlier.length) { await deliver(tx, ticket, messageId, new Date(Date.now() + EARLIER_MS)); return null; }
     await tx.update(messages).set({ delivery: "sending" }).where(thisMessage);
     const read = await tx.select({ id: messages.externalId }).from(messages).where(and(inTicket, lt(messages.seq, m.seq), isNotNull(messages.externalId)));
-    return { isPublic: m.kind === "reply", body: await withQuestionLink(tx, orgId, messageId, m.bodyText), known: new Set(read.map((r) => r.id!)) };
+    return { isPublic: m.kind === "reply", body: await withLink(tx, orgId, messageId, m.bodyText), known: new Set(read.map((r) => r.id!)) };
   });
   if (!work) return;
   const finish = (set: { delivery: Delivery; externalId?: string }, also?: (tx: Tx) => Promise<unknown>) => withTenant(orgId, async (tx) => {

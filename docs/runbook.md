@@ -98,14 +98,21 @@ Do nothing at first: each ticket is tried again for about an hour. Tell teams th
 - Set a budget at Google too. A call that fails or times out counts as free here, but Google may charge for it.
 - Do step 7 of "First time on Render", or limits per visitor may block everyone or nobody.
 
+## Access requests (internal IT)
+
+- **Who asked, approved and set it up:** `app.audit_events` where `action` starts with `access.` or `requester.`, by `ticket_id`.
+- **A request waits for nobody:** its ticket says why, for example that the manager has left. IT chooses another approver there.
+- **A wrong person approved:** ask for the access again on the ticket. That voids the earlier approvals. Access that was already set up must be removed by IT.
+
 ## Changing keys
 
 | Key | How | Effect |
 |---|---|---|
 | Database passwords | Change them in `support-desk-shared` (the owner's in `support-desk-release`), trigger the release job, then restart the app and worker | Short interruption |
-| `BETTER_AUTH_SECRET` | Replace and restart | Everyone signs in again. "Is it solved?" links that were already sent stop working. |
+| `BETTER_AUTH_SECRET` | Replace and restart | Everyone signs in again. Links that were already sent stop working: "is it solved?", confirming a request, and approving access. |
 | `CREDENTIALS_KEYS` | Add the new key after a comma, keep the old ones | None. An old key that leaked still opens old rows, so those organisations must also connect again. |
 | `LINEAR_CLIENT_SECRET`, `LINEAR_WEBHOOK_SECRET` | Change in Linear, then here | Webhooks fail until both match. The daily check catches up. |
+| `JIRA_CLIENT_SECRET` | Change at Atlassian, then here, then restart both | Webhooks and connections fail until both match. The daily check catches up. |
 | `ZENDESK_CLIENT_SECRET` | Change in Zendesk, then here, then restart both | Connections cannot renew their access until both match. If that takes too long, admins must connect again. |
 | `POSTMARK_WEBHOOK_PASSWORD` | Change here, then in Postmark's webhook address | Postmark sends again what was refused |
 | `POSTMARK_SERVER_TOKEN`, `GEMINI_API_KEY` | Make a new one, replace, restart, delete the old one | None |

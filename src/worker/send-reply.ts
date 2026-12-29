@@ -4,7 +4,7 @@ import { contacts, messages, tickets, type Delivery } from "../db/schema";
 import { withTenant } from "../db/tenant";
 import { MailRejectedError, MailRetryableError, type Mailer, type OutgoingEmail } from "../email/mailer";
 import { env } from "../env";
-import { withQuestionLink } from "../core/resolution";
+import { withLink } from "../core/links";
 import type { Jobs } from "./queue";
 
 const oneLine = (s: string) => s.replace(/[\r\n]+/g, " ").trim();
@@ -39,7 +39,7 @@ export async function sendReply(job: Jobs["send-reply"], mailer: Mailer, lastAtt
       to: ticket.to,
       replyTo: `${org.slug}+${ticket.replyToken}@${env.INBOUND_DOMAIN}`,
       subject: /^re:/i.test(subject) ? subject : `Re: ${subject}`,
-      text: await withQuestionLink(tx, orgId, messageId, reply.bodyText),
+      text: await withLink(tx, orgId, messageId, reply.bodyText),
       headers: {
         "Message-ID": emailMessageId,
         // No person wrote it, so other automatic systems should not answer.

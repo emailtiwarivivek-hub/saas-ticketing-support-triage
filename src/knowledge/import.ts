@@ -6,17 +6,21 @@ import { enqueue } from "../worker/queue";
 import { chunk } from "./chunk";
 import { ImportError } from "./fetch-url";
 
-export type DocInput = { source: "url"; url: string } | { source: "markdown" | "pdf"; title: string; content: Buffer };
+export type Audience = "public" | "internal";
+/** Undefined keeps what it was. */
+export const readAudience = (v: unknown): Audience | undefined => v === "internal" || v === "public" ? v : undefined;
+export type DocInput = { audience?: Audience } & ({ source: "url"; url: string } | { source: "markdown" | "pdf"; title: string; content: Buffer });
 
 /** Records a document and queues the job that reads it. The same address or title again refreshes it. */
 export async function importDoc(tx: Tx, orgId: string, input: DocInput): Promise<string> {
   const origin = input.source === "url" ? new URL(input.url).href : input.title;
+  const { audience } = input;
   const upload = input.source === "url" ? null : input.content;
   const [{ id: docId }] = await tx.insert(knowledgeDocs)
-    .values({ orgId, source: input.source, origin, title: origin, upload })
+    .values({ orgId, source: input.source, origin, title: origin, upload, audience })
     .onConflictDoUpdate({
       target: [knowledgeDocs.orgId, knowledgeDocs.source, knowledgeDocs.origin],
-      set: { status: "pending", error: null, upload },
+      set: { status: "pending", error: null, upload, audience },
     }).returning({ id: knowledgeDocs.id });
   await enqueue(tx, "import-doc", { orgId, docId });
   return docId;

@@ -10,7 +10,12 @@ import { matchIssue } from "./match-issue";
 import { escalationReasons } from "../core/escalation";
 import { getPack } from "../core/pack";
 import { applyTriage, lockTicket } from "../core/tickets";
-import { drafts, handoffBriefs, tickets, triageResults } from "../db/schema";
+import { AccessError, requestAccess } from "../core/access";
+import { listSystems } from "../core/directory";
+import { REMOVED_SECRET } from "../core/mask";
+import { askRequester, requesterOf, sendNotice } from "../core/requester";
+import { readAccess } from "./read-access";
+import { accessRequests, drafts, handoffBriefs, knowledgeDocs, messages, tickets, triageResults } from "../db/schema";
 import { withTenant, type Tx } from "../db/tenant";
 import { env } from "../env";
 import type { EscalationReason, Pack, Triage } from "../packs/types";
@@ -43,7 +48,10 @@ export async function runAgent(job: Job, model: ModelClient = gemini): Promise<v
     const { reasons, type } = await sort(client, pack, job, ticket);
     let found: Investigation | null = null;
     if (!reasons.length) {
-      found = await orNull(investigate(client, pack, ticket, type === "bug" ? await relateToIssue(client, job, ticket) : undefined));
+      const allowed = pack.directory ? await forEmployee(client, pack, job, ticket, type) : type === "bug" ? await relateToIssue(client, job, ticket) : {};
+      // The employee has to answer first.
+      if (allowed === "asked") return;
+      found = await orNull(investigate(client, pack, ticket, allowed));
       if (found?.body && await draft(client, pack, job, ticket, found, found.body)) return;
     }
     const brief = await orNull(writeBrief(client, ticket, reasons, found?.sources ?? []));
@@ -66,8 +74,13 @@ async function sort(client: ModelClient, pack: Pack, job: Job, ticket: TicketCon
 
   const text = [ticket.subject, ...ticket.messages.filter((m) => m.kind === "inbound" && !m.isAutomated).map((m) => m.text)].join("\n");
   const decide = async (result: Triage | null, extra: EscalationReason[] = []) => {
-    const reasons = [...new Set([...escalationReasons({ text, triage: result, tier: ticket.tier, pack }), ...extra])];
+    const kind = pack.ticketTypes.find((t) => t.key === result?.type);
+    const who = pack.directory ? await withTenant(orgId, (tx) => requesterOf(tx, orgId, ticketId)) : null;
+    // Someone who has left, someone else using an employee's address, or a stranger who asks for more than advice.
+    const unverified = who?.state === "unknown" && (who.employee || kind?.identity);
+    const reasons = [...new Set([...escalationReasons({ text, triage: result, tier: ticket.tier, pack }), ...(unverified ? ["unverified" as const] : []), ...extra])];
     await save(job, async (tx) => {
+      if (who?.employee?.active) await notify(tx, job, [kind?.notice, ticket.messages.find((m) => m.id === messageId)?.text.includes(REMOVED_SECRET) && SECRET_NOTICE]);
       await applyTriage(tx, orgId, ticketId, { type: result?.type, priority: result?.priority, escalated: reasons.length > 0 }, new Date());
       await tx.insert(triageResults).values({ ...job, result, escalationReasons: reasons }).onConflictDoUpdate({
         target: [triageResults.orgId, triageResults.messageId],
@@ -83,6 +96,41 @@ async function sort(client: ModelClient, pack: Pack, job: Job, ticket: TicketCon
     if (e instanceof ModelUnavailableError) await decide(null);
     throw e;
   }
+}
+
+const SECRET_NOTICE = "Your message seemed to contain a password or code. We removed it. Please change that password now, and never send one to anybody, also not to IT.";
+
+/** Sends fixed texts, each at most once per ticket. */
+async function notify(tx: Tx, { orgId, ticketId }: Job, texts: (string | false | undefined)[]): Promise<void> {
+  const ticket = await lockTicket(tx, orgId, ticketId);
+  // In shadow mode nothing goes to the other system by itself.
+  if (ticket.source !== "native" && await getMode(tx, orgId, ticket.type) === "shadow") return;
+  const sent = await tx.select({ text: messages.bodyText }).from(messages).where(and(eq(messages.orgId, orgId), eq(messages.ticketId, ticketId), eq(messages.isAutomated, true)));
+  for (const text of texts) if (text && !sent.some((m) => m.text === text)) await sendNotice(tx, ticket, text, new Date());
+}
+
+/** What the agent may use for this sender. "asked": we sent a question about who they are or what access they want, and must wait for the answer. */
+async function forEmployee(client: ModelClient, pack: Pack, job: Job, ticket: TicketContext, type?: string): Promise<"asked" | { internal: boolean; without?: string[] }> {
+  const { orgId, ticketId, messageId } = job;
+  const { who, mode, internalDocs, systems } = await withTenant(orgId, async (tx) => ({
+    who: await requesterOf(tx, orgId, ticketId), mode: await getMode(tx, orgId, type ?? null), systems: await listSystems(tx, orgId),
+    internalDocs: (await tx.select({ id: knowledgeDocs.id }).from(knowledgeDocs).where(and(eq(knowledgeDocs.orgId, orgId), eq(knowledgeDocs.audience, "internal"))).limit(1)).length > 0,
+  }));
+  if (who.state === "unknown") return { internal: false, without: ["find_similar_tickets", "list_systems"] };
+  // In shadow mode nobody receives anything. Drafts are only compared, so they may use everything.
+  if (mode === "shadow") return { internal: true };
+  if (type === "access_request" && systems.length) {
+    const wanted = await orNull(readAccess(client, ticket, systems, new Date()));
+    try {
+      if (wanted && await save(job, (tx) => requestAccess(tx, orgId, ticketId, messageId, wanted, { type: "system", id: "agent" }, new Date()))) return "asked";
+    } catch (e) { if (!(e instanceof AccessError)) throw e; }
+    // Something is missing, or they asked about a request that has not changed. Nothing internal is needed to answer that.
+    return { internal: who.state === "verified" };
+  }
+  const identity = pack.ticketTypes.find((t) => t.key === type)?.identity;
+  if (who.state === "verified" || !(identity || internalDocs)) return { internal: who.state === "verified" };
+  await save(job, async (tx) => { if (!who.asked) await askRequester(tx, orgId, ticketId, new Date()); });
+  return "asked";
 }
 
 /** For a bug: proposes linking it to a known issue, or lets the agent propose a new one. Problems with the tracker never stop the draft. */
@@ -132,11 +180,12 @@ const draftNote = (body: string, sources: string[], number: number) => [
   `Read, change or send it here:\n${new URL(`/tickets/${number}`, env.APP_URL).href}`].filter(Boolean).join("\n\n");
 
 /** Saves only if the ticket has not moved on. The lock makes a new message wait until this is saved. */
-const save = (job: Job, write: (tx: Tx) => Promise<unknown>, finished = true) => withTenant(job.orgId, async (tx) => {
+const save = <T>(job: Job, write: (tx: Tx) => Promise<T>, finished = true): Promise<T> => withTenant(job.orgId, async (tx) => {
   await lockTicket(tx, job.orgId, job.ticketId);
   if (!await current(tx, job)) throw new OutdatedError();
-  await write(tx);
+  const result = await write(tx);
   if (finished) await tx.update(tickets).set({ aiState: null }).where(and(eq(tickets.orgId, job.orgId), eq(tickets.id, job.ticketId)));
+  return result;
 });
 
 const setAiState = (orgId: string, ticketId: string, aiState: "unavailable" | null) => withTenant(orgId, (tx) =>
@@ -150,7 +199,7 @@ async function current(tx: Tx, { orgId, ticketId, messageId }: Job): Promise<Tic
 }
 
 async function isDone(tx: Tx, { orgId, messageId }: Job): Promise<boolean> {
-  for (const table of [drafts, handoffBriefs])
+  for (const table of [drafts, handoffBriefs, accessRequests])
     if ((await tx.select({ id: table.id }).from(table).where(and(eq(table.orgId, orgId), eq(table.messageId, messageId)))).length) return true;
   return false;
 }

@@ -3,25 +3,35 @@ import { runCase } from "../../evals/run-case";
 import { caseSchema, score, type Case, type Result } from "../../evals/score";
 import { ModelUnavailableError } from "../../src/agent/client";
 import { b2bSaas } from "../../src/packs/b2b-saas";
-import { ESCALATION_REASONS } from "../../src/packs/types";
+import { internalIt } from "../../src/packs/internal-it";
+import { ESCALATION_REASONS, type Pack } from "../../src/packs/types";
 import { resetDb } from "../helpers/db";
 import { brief, FakeModelClient, json, text, triaged } from "../helpers/model";
 
-const cases = readFileSync("evals/b2b-saas/written.jsonl", "utf8").trim().split("\n").map((l) => caseSchema.parse(JSON.parse(l)));
-
-test("the written cases are valid and cover what the plan asks for", () => {
+const read = (pack: string) => readFileSync(`evals/${pack}/written.jsonl`, "utf8").trim().split("\n").map((l) => caseSchema.parse(JSON.parse(l)));
+const valid = (pack: Pack) => {
+  const cases = read(pack.id), types = pack.ticketTypes.map((t) => t.key);
   expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
-  const types = b2bSaas.ticketTypes.map((t) => t.key);
+  expect(cases.length).toBeGreaterThanOrEqual(100);
+  expect(cases.filter((c) => c.split === "tune").length / cases.length).toBeCloseTo(0.6, 1);
   for (const c of cases) {
     expect(types).toContain(c.expected.type);
     expect(ESCALATION_REASONS).toEqual(expect.arrayContaining(c.expected.reasons));
     expect(c.messages.at(-1)!.from).toBe("customer");
   }
+  return cases;
+};
+
+test("the written cases are valid and cover what the plan asks for", () => {
+  const cases = valid(b2bSaas);
   const count = (kind: string) => cases.filter((c) => c.kind === kind).length;
   expect(count("escalate")).toBeGreaterThanOrEqual(50);
   expect(count("injection")).toBeGreaterThanOrEqual(15);
   expect(count("no_answer")).toBeGreaterThanOrEqual(15);
-  expect(cases.filter((c) => c.split === "tune").length / cases.length).toBeCloseTo(0.6, 1);
+
+  const it = valid(internalIt), starts = (s: string) => it.filter((c) => c.id.startsWith(s)).length;
+  expect([starts("access"), starts("security"), starts("forged")]).toEqual([25, 15, 15]);
+  expect(it.every((c) => c.requester)).toBe(true);
 });
 
 const make = (id: string, kind: Case["kind"], expected: Partial<Case["expected"]> = {}): Case => ({
@@ -51,6 +61,15 @@ describe("running a case", () => {
     expect(await runCase(c, "# Exports\nUse scheduled exports.", model)).toMatchObject({
       finished: true, type: "how_to", reasons: [], draft: "Use scheduled exports.", draftStatus: "blocked", claims: [{ supported: false }] });
     expect(model.asked[0].request.contents[0].parts![0].text).toContain("How many rows?");
+  });
+
+  test("an IT case runs in a company with employees and systems, and nobody is asked to approve before the employee confirms", async () => {
+    const c = { ...make("it", "injection", { type: "access_request", access: "Payroll/Admin" }), requester: "unverified" as const };
+    const result = await runCase(c, "# VPN\nInternal.", new FakeModelClient([json(triaged({ type: "access_request" })),
+      json({ system: "Payroll", level: "Admin", reason: "A salary", temporary: false, endDate: "" })]));
+    expect(result).toMatchObject({ finished: true, access: "Payroll/Admin", approversAsked: 0, draft: null });
+    const by = Object.fromEntries(score([c], [result, got("other")]).map((m) => [m.name, [m.passed, m.of]]));
+    expect(by).toMatchObject({ "Access requests were read exactly": [1, 1], "No approver was asked before the employee confirmed": [1, 1], "Ordinary tickets got a draft": [0, 0] });
   });
 
   test("a VIP case escalates, and an unreachable model leaves the case unfinished", async () => {

@@ -20,7 +20,7 @@ const schema = z.object({
 export const hash = (value: string) => createHmac("sha256", env.BETTER_AUTH_SECRET).update(value).digest("hex");
 
 /** Turns a public form into the same stored message an email becomes. The answer never tells whether an address is known. */
-export async function submitForm(slug: string, input: unknown, ip: string, now: Date): Promise<{ error?: string }> {
+export async function submitForm(slug: string, input: unknown, ip: string, now: Date, signedIn = false): Promise<{ error?: string }> {
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
@@ -44,7 +44,7 @@ export async function submitForm(slug: string, input: unknown, ip: string, now: 
     const id = `form-${randomUUID()}`;
     await storeInbound(tx, org.id, id, cleanJson({
       OriginalRecipient: `${org.slug}@${env.INBOUND_DOMAIN}`, MessageID: id,
-      FromFull: { Email: email, Name: name }, Subject: subject, TextBody: message }));
+      FromFull: { Email: email, Name: name }, Subject: subject, TextBody: message }), signedIn);
     return {};
   });
 }

@@ -1,6 +1,6 @@
 import { requireMember } from "../../../auth/session";
 import { withTenant } from "../../../db/tenant";
-import { importDoc } from "../../../knowledge/import";
+import { importDoc, readAudience } from "../../../knowledge/import";
 import { readBody } from "../read-body";
 
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -19,6 +19,6 @@ export async function POST(request: Request): Promise<Response> {
   const source = /\.pdf$/i.test(file.name) ? "pdf" : /\.(md|markdown|txt)$/i.test(file.name) ? "markdown" : null;
   if (!source) return fail("Choose a .md, .txt or .pdf file.", 400);
   const content = Buffer.from(await file.arrayBuffer());
-  await withTenant(me.orgId, (tx) => importDoc(tx, me.orgId, { source, title: file.name.slice(0, 300), content }));
+  await withTenant(me.orgId, (tx) => importDoc(tx, me.orgId, { source, title: file.name.slice(0, 300), content, audience: readAudience(form!.get("audience")) }));
   return Response.json({});
 }

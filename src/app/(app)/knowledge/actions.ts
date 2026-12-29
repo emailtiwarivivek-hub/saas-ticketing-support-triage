@@ -6,16 +6,16 @@ import { z } from "zod";
 import { requireMember, requireRole } from "../../../auth/session";
 import { knowledgeDocs } from "../../../db/schema";
 import { withTenant } from "../../../db/tenant";
-import { importDoc } from "../../../knowledge/import";
+import { importDoc, readAudience } from "../../../knowledge/import";
 
 const pageUrl = z.url({ protocol: /^https?$/, error: "Enter a full web address, starting with https://" }).max(2000);
 
-export async function importUrlAction(url: string): Promise<{ error?: string }> {
+export async function importUrlAction(url: string, audience?: string): Promise<{ error?: string }> {
   const me = await requireMember();
   requireRole(me, ["owner", "admin"]);
   const parsed = pageUrl.safeParse(url);
   if (!parsed.success) return { error: parsed.error.issues[0].message };
-  await withTenant(me.orgId, (tx) => importDoc(tx, me.orgId, { source: "url", url: parsed.data }));
+  await withTenant(me.orgId, (tx) => importDoc(tx, me.orgId, { source: "url", url: parsed.data, audience: readAudience(audience) }));
   revalidatePath("/knowledge");
   return {};
 }

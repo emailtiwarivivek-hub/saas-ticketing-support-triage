@@ -190,6 +190,20 @@
       "when": 1798473332727,
       "tag": "0026_zendesk_tickets",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1798474684952,
+      "tag": "0027_employee_directory",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1798474694979,
+      "tag": "0028_employee_directory_access_rules",
+      "breakpoints": true
     }
   ]
 }
