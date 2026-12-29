@@ -27,7 +27,8 @@ const boss = new PgBoss({ connectionString: env.SYSTEM_DATABASE_URL, migrate: fa
 boss.on("error", (e) => console.error("job queue:", e.message));
 
 const handle = <K extends keyof Jobs>(name: K, run: (data: Jobs[K], lastAttempt: boolean) => Promise<void>) =>
-  boss.work<Jobs[K]>(name, { localConcurrency: 4, pollingIntervalSeconds: 1 }, async ([job]) => {
+  // Without burstWhenBatchFull each worker would wait a second after every job, so a rush would take minutes.
+  boss.work<Jobs[K]>(name, { localConcurrency: 4, pollingIntervalSeconds: 1, burstWhenBatchFull: true }, async ([job]) => {
     try {
       await run(job.data, job.retryCount >= QUEUES[name].retryLimit!);
     } catch (e) {

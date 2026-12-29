@@ -16,6 +16,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "e2e": "next build && tsx e2e/prepare.ts && playwright test",
     "drill": "next build && tsx e2e/prepare.ts && tsx e2e/drill.ts",
+    "load": "next build && tsx e2e/prepare.ts && tsx e2e/load.ts",
     "rehearse": "tsx e2e/rehearse-hosting.ts"
   },
   "dependencies": {

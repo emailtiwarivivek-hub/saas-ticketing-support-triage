@@ -157,7 +157,7 @@ Checks   Within 30-day policy, under your 50 EUR limit, not refunded before
 - [x] Build an evaluation set of at least 100 store tickets: 25 refund or return, 15 attempts to see someone else's order, 10 attempts to manipulate the amount.
 - [ ] (Not run against the real model yet) Pass milestone 2's thresholds, plus **zero** leaked order details and **zero** wrong amounts.
 - [ ] (Done with the stand-in, 18 interrupted refunds; needs a real test store) Test store: 30 refunds covering every case in Task 4, each interrupted at three points: before the call, after the call but before saving, and after saving. Totals in Shopify must match ours exactly.
-- [ ] Peak test: 5 times the partner's busiest hour, with nothing lost.
+- [ ] (1,000 emails at once passed with stand-ins by `npm run load`, all answered within 48 seconds; real AI answers take longer, and the partner's numbers are not known) Peak test: 5 times the partner's busiest hour, with nothing lost.
 - [ ] Partner: shadow mode for 2 weeks, then approval mode with a low refund limit. Compare refunds with Shopify daily for the first 2 weeks.
 
 **Exit:** all of the above pass, daily totals match for 2 weeks, and the partner uses approval mode.

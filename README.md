@@ -40,7 +40,7 @@ The free tier also allowed only 20 requests a day for `gemini-helium` on 2026-12
 Add help articles under Knowledge first: drafts state only what is written there. Tokens and cost per call are in `app.agent_runs`.
 Models and prices are in `src/agent/models.ts`.
 
-There is no screen yet for customer companies. To mark one as VIP, add a row to `app.accounts` with its email domain.
+Add customer companies under Companies, by their email domain. For a VIP, a person answers every ticket.
 Customers can also write through the public form at `/form/{organisation}`.
 
 ## Settings
@@ -76,6 +76,7 @@ npm run typecheck
 npm run lint
 npm run e2e        # builds the app, then drives it in Chrome on ports 3101 to 3106
 npm run rehearse   # runs the real image with the settings of render.yaml, on a new database in Docker; port 3105
+npm run load       # imports 10,000 Zendesk tickets and receives 1,000 emails at once, with stand-ins; ports 3101 to 3106
 npm run drill      # causes outages and a restore on purpose, with stand-ins; ports 3101 to 3104
 ```
 

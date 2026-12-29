@@ -141,7 +141,7 @@ type ExternalTicket = { externalId: string; subject: string; status: Status; upd
 
 - [x] Automated: run the full flow against recorded Zendesk responses, with duplicate, late and missing webhooks.
 - [ ] Sandbox: 50 tickets including merges, private notes, attachments and simultaneous agent replies. Expect no duplicate public replies, no loops and no lost tickets.
-- [ ] Load: import 10,000 tickets while live tickets continue. Live tickets appear within 1 minute.
+- [x] Load: import 10,000 tickets while live tickets continue. Live tickets appear within 1 minute. (29 December 2026, `npm run load`, with a stand-in without Zendesk's limits on requests: imported in 3 minutes, live tickets within 1.1 seconds. With real limits the import takes longer.)
 - [ ] Submit for Zendesk review and record the date and feedback.
 
 **Exit:** the sandbox run is clean. A partner connects only after Zendesk approves the app.

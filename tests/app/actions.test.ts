@@ -1,4 +1,5 @@
 import * as actions from "../../src/app/(app)/tickets/[number]/actions";
+import * as companyActions from "../../src/app/(app)/settings/companies/actions";
 import * as refundActions from "../../src/app/(app)/settings/refunds/actions";
 import * as employeeActions from "../../src/app/(app)/settings/employees/actions";
 import * as systemActions from "../../src/app/(app)/settings/systems/actions";
@@ -50,6 +51,21 @@ test("only admins can change refund limits and the return policy, and wrong amou
   for (const run of all) expect(await run()).toEqual({ saved: true });
   for (const bad of [{ perRefund: "-1" }, { perRefund: "1e3" }, { perRefund: "5,00" }, { perRefund: "101" }, { currency: "XXQ" }, { maxOrderAgeDays: "1.5" }])
     expect(await refundActions.saveLimitsAction({}, form({ ...limits, ...bad }))).toEqual({ error: expect.any(String) });
+});
+
+test("only admins can change companies", async () => {
+  const form = new FormData(); form.set("name", "Acme"); form.set("domain", "acme.test"); form.set("vip", "on");
+  expect(Object.keys(companyActions)).toEqual(["saveCompanyAction"]);
+  const run = () => companyActions.saveCompanyAction({}, form);
+  await expect(run()).rejects.toThrow("redirect /sign-in");
+  const owner = await signIn("acme");
+  request.headers = (await joinOrg(owner, owner.orgId, "m@acme.com", "member")).headers;
+  await expect(run()).rejects.toThrow(/permission/);
+  request.headers = owner.headers;
+  expect(await run()).toEqual({ saved: true });
+  expect(await run()).toEqual({ error: "Acme already has this domain." });
+  form.set("domain", "not a domain");
+  expect(await run()).toEqual({ error: "Enter an email domain like acme.com." });
 });
 
 test("only admins can change employees and systems", async () => {

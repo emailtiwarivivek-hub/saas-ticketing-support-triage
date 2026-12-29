@@ -10,6 +10,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <Link href="/results">Results</Link>
         <Link href="/knowledge">Knowledge</Link>
         <Link href="/settings/members">Members</Link>
+        <Link href="/settings/companies">Companies</Link>
         <Link href="/settings/connections">Connections</Link>
         <Link href="/settings/autonomy">AI</Link>
         <Link href="/settings/data">Data</Link>

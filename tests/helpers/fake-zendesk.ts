@@ -16,6 +16,8 @@ export class FakeZendesk {
   readonly secret = "zendesk-signing-secret";
   headers: Record<string, string> = {};
   connectedAs = ADMIN;
+  /** Two at a time, so that every test also covers reading further pages. */
+  pageSize = 2;
   private ids = 100;
   private clock = Date.now();
 
@@ -48,9 +50,8 @@ export class FakeZendesk {
     const json = (value: unknown, status = 200) => Response.json(value, { status, headers: this.headers });
     const url = new URL(path, "http://z"), [, ticketId, what] = /^\/api\/v2\/tickets\/(\d+)(?:\/(\w+))?\.json$/.exec(url.pathname) ?? [];
     const page = (name: string, items: unknown[]) => {
-      // Two at a time, so that every test also covers reading further pages.
-      const from = Number(url.searchParams.get("page[after]") ?? 0), more = from + 2 < items.length;
-      return json({ [name]: items.slice(from, from + 2), users: this.users, meta: { has_more: more, after_cursor: more ? String(from + 2) : null } });
+      const from = Number(url.searchParams.get("page[after]") ?? 0), to = from + this.pageSize, more = to < items.length;
+      return json({ [name]: items.slice(from, to), users: this.users, meta: { has_more: more, after_cursor: more ? String(to) : null } });
     };
     if (url.pathname === "/oauth/tokens") return json({ access_token: `access-${this.ids++}`, refresh_token: `refresh-${this.ids++}`, expires_in: 7200 });
     if (url.pathname === "/api/v2/users/me.json") return json({ user: this.users.find((u) => u.id === this.connectedAs) });
@@ -60,8 +61,8 @@ export class FakeZendesk {
     if (method === "DELETE") { this.webhooks = this.webhooks.filter((w) => !url.pathname.endsWith(w.id)); return new Response(null, { status: 204 }); }
     if (url.pathname === "/api/v2/incremental/tickets/cursor.json") {
       const since = Number(url.searchParams.get("cursor") ?? Number(url.searchParams.get("start_time")) * 1000);
-      const all = [...this.tickets.values()].filter((t) => Date.parse(t.updated_at) > since).sort((a, b) => Date.parse(a.updated_at) - Date.parse(b.updated_at)), items = all.slice(0, 2);
-      return json({ tickets: items.map(({ comments, ...t }) => (void comments, t)), after_cursor: String(items.length ? Date.parse(items.at(-1)!.updated_at) : since), end_of_stream: all.length <= 2 });
+      const all = [...this.tickets.values()].filter((t) => Date.parse(t.updated_at) > since).sort((a, b) => Date.parse(a.updated_at) - Date.parse(b.updated_at)), items = all.slice(0, this.pageSize);
+      return json({ tickets: items.map(({ comments, ...t }) => (void comments, t)), after_cursor: String(items.length ? Date.parse(items.at(-1)!.updated_at) : since), end_of_stream: all.length <= this.pageSize });
     }
     if (url.pathname === "/api/v2/tickets.json") {
       const t = body!.ticket as { via_followup_source_id: number; requester_id: number; subject: string; comment: { body: string; public: boolean } };
